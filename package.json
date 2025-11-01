@@ -24,7 +24,8 @@
     "url": "https://github.com/yourusername/fluid-ascii.git"
   },
   "scripts": {
-    "build": "wasm-pack build --target web --out-dir www/pkg",
+    "build": "echo 'WASM already built'",
+    "build:local": "wasm-pack build --target web --out-dir www/pkg",
     "build:bundler": "wasm-pack build --target bundler --out-dir pkg",
     "build:nodejs": "wasm-pack build --target nodejs --out-dir pkg-node"
   },

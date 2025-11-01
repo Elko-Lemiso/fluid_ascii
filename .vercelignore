@@ -1,8 +1,2 @@
 target/
-.cargo/
-src/
-Cargo.toml
-Cargo.lock
-examples/
 node_modules/
-build.sh
