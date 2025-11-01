@@ -236,36 +236,46 @@ function applyAudioToFluid() {
 
   audioPhase += 0.01; // Slow global phase
 
-  // On beat: create SHARP upward jabs across the width that really impact the fluid
+  // On beat: create sharp upward DRAG STROKES like mouse dragging
   if (audio.isBeat) {
-    const numJabs = 6 + Math.floor(Math.random() * 4); // 6-10 jabs across width
+    const numStrokes = 5 + Math.floor(Math.random() * 3); // 5-8 strokes across width
 
-    for (let i = 0; i < numJabs; i++) {
-      const xPos = i / (numJabs - 1); // Evenly across width
-      const xJitter = (Math.random() - 0.5) * 0.04; // Small random offset
-      const x = Math.max(0, Math.min(1, xPos + xJitter));
+    for (let i = 0; i < numStrokes; i++) {
+      const xBase = i / (numStrokes - 1); // Evenly across width
+      const xJitter = (Math.random() - 0.5) * 0.03;
 
-      // Create multiple injection points vertically for a "stroke" effect
-      const strokePoints = 3;
-      for (let s = 0; s < strokePoints; s++) {
-        const y = 0.96 - (s * 0.02); // Start from very bottom, stroke upward
+      // Create a dragging stroke by injecting along a path from bottom to top
+      const strokeLength = 8; // Number of points in the stroke
+      const strokeHeight = 0.15; // How far up the stroke goes
 
-        // Sharp upward jab - much stronger than continuous flow
-        const jabForce = audio.bassEnergy * force * sensitivity * 1.2;
+      for (let s = 0; s < strokeLength; s++) {
+        const t = s / (strokeLength - 1); // 0 to 1 along the stroke
 
-        // Add some horizontal spread for visual impact
-        const spreadX = (Math.random() - 0.5) * force * 0.15;
+        // Position along the stroke
+        const x = Math.max(0, Math.min(1, xBase + xJitter));
+        const y = 0.96 - (t * strokeHeight); // Bottom to top
 
-        // Fade force slightly as we go up the stroke
-        const strokeFade = 1.0 - (s * 0.2);
+        // Calculate drag velocity (like mouse movement)
+        // Strong at the start, maintains through the stroke
+        const dragSpeed = audio.bassEnergy * force * sensitivity * 0.8;
+
+        // Mostly upward force (negative Y) like dragging upward
+        const fy = -dragSpeed;
+
+        // Slight horizontal component for natural feel
+        const fx = Math.sin(t * Math.PI) * force * 0.08;
+
+        // Intensity peaks in the middle of the stroke
+        const strokeIntensity = Math.sin(t * Math.PI); // 0 → 1 → 0
+        const dyeAmount = dye * audio.bassEnergy * 0.2 * strokeIntensity;
 
         sim.inject(
           x,
           y,
-          spreadX,
-          -jabForce * strokeFade, // Sharp upward force
-          dye * audio.bassEnergy * 0.25 * strokeFade, // More dye for visibility
-          radius * 1.2 // Larger radius for impact
+          fx,
+          fy,
+          dyeAmount,
+          radius * 0.8
         );
       }
     }
