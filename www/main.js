@@ -51,9 +51,7 @@ let analyser = null;
 let dataArray = null;
 let audioEnabled = false;
 let audioSensitivity = 1.0;
-let lastBeatTime = 0;
-let audioSwirls = []; // Active swirling movements
-let audioPhase = 0; // For creating circular/flowing motions
+let audioPhase = 0; // For creating smooth organic movements
 
 // Color palette for manual mode
 const PALETTE = ["#7dd3fc", "#9be7ff", "#a7f3d0", "#86efac", "#c7d2fe", "#a5b4fc"];
@@ -158,139 +156,134 @@ function getAudioData() {
 
   analyser.getByteFrequencyData(dataArray);
 
-  // Split into frequency bands
-  const bass = dataArray.slice(0, 8);
-  const mid = dataArray.slice(8, 32);
-  const treble = dataArray.slice(32, 64);
+  // Analyze frequency spectrum to detect pitches and tones
+  // Lower indices = bass/low frequencies, higher = treble/high frequencies
+  const numBands = 12; // Like musical octaves
+  const bandSize = Math.floor(dataArray.length / numBands);
+  const bands = [];
 
-  // Calculate average amplitude for each band
-  const bassAvg = bass.reduce((a, b) => a + b, 0) / bass.length / 255;
-  const midAvg = mid.reduce((a, b) => a + b, 0) / mid.length / 255;
-  const trebleAvg = treble.reduce((a, b) => a + b, 0) / treble.length / 255;
-  const overall = dataArray.reduce((a, b) => a + b, 0) / dataArray.length / 255;
+  for (let i = 0; i < numBands; i++) {
+    const start = i * bandSize;
+    const end = start + bandSize;
+    const bandData = dataArray.slice(start, end);
+    const avg = bandData.reduce((a, b) => a + b, 0) / bandData.length / 255;
+    bands.push(avg);
+  }
 
-  return { bass: bassAvg, mid: midAvg, treble: trebleAvg, overall };
+  // Find peaks in frequency spectrum (dominant tones)
+  const peaks = [];
+  for (let i = 1; i < bands.length - 1; i++) {
+    if (bands[i] > bands[i-1] && bands[i] > bands[i+1] && bands[i] > 0.2) {
+      peaks.push({ frequency: i / numBands, amplitude: bands[i] });
+    }
+  }
+
+  return { bands, peaks };
 }
 
 function applyAudioToFluid() {
   const audio = getAudioData();
   if (!audio) return;
 
-  const now = Date.now();
   const sensitivity = audioSensitivity;
   const radius = parseFloat(controls.radius.value);
   const dye = parseFloat(controls.dye.value);
   const force = parseFloat(controls.force.value);
 
-  audioPhase += 0.03; // Slower phase increment for smoother motions
+  audioPhase += 0.02;
 
-  // Bass hits create ripples AND start swirling motions (but less frequently)
-  if (audio.bass > 0.45 * sensitivity && now - lastBeatTime > 400) {
-    lastBeatTime = now;
+  // For each frequency band, create rising organic movements from bottom
+  audio.bands.forEach((amplitude, bandIndex) => {
+    if (amplitude < 0.15 * sensitivity) return; // Skip quiet bands
 
-    // Create ripple (reduced dye)
-    const ripplePoints = [
-      { x: 0.15, y: 0.5 },
-      { x: 0.85, y: 0.5 },
-      { x: 0.5, y: 0.15 },
-      { x: 0.5, y: 0.85 }
-    ];
-    const point = ripplePoints[Math.floor(Math.random() * ripplePoints.length)];
-    sim.inject_ripple(point.x, point.y, 15 * audio.bass * sensitivity, radius * 2, dye * audio.bass * 0.4);
+    // Map frequency band to horizontal position (like a piano keyboard)
+    // Low frequencies on left, high frequencies on right
+    const xPosition = (bandIndex / audio.bands.length) * 0.8 + 0.1;
 
-    // Start a new swirling motion only on STRONG bass (limit swirls)
-    if (audio.bass > 0.65 * sensitivity && audioSwirls.length < 2) {
-      audioSwirls.push({
-        cx: 0.35 + Math.random() * 0.3, // center x
-        cy: 0.35 + Math.random() * 0.3, // center y
-        radiusSwirl: 0.12 + Math.random() * 0.1, // how big the swirl is
-        phase: Math.random() * Math.PI * 2, // starting angle
-        speed: 0.06 + Math.random() * 0.08, // slower rotation
-        lifetime: 40 + Math.floor(Math.random() * 30), // frames to live
-        age: 0,
-        intensity: audio.bass * sensitivity * 0.6,
-        clockwise: Math.random() > 0.5
-      });
-    }
-  }
+    // Add subtle horizontal variation for organic feel
+    const xOffset = Math.sin(audioPhase * 2 + bandIndex) * 0.05;
+    const x = xPosition + xOffset;
 
-  // Update and apply all active swirls (reduced dye and force)
-  for (let i = audioSwirls.length - 1; i >= 0; i--) {
-    const swirl = audioSwirls[i];
-    swirl.age++;
+    // Always start from bottom (y = 0.95 = near bottom)
+    const y = 0.95;
 
-    if (swirl.age > swirl.lifetime) {
-      audioSwirls.splice(i, 1);
-      continue;
-    }
+    // Upward force proportional to amplitude - organic rising motion
+    const upwardForce = amplitude * force * sensitivity * 0.5;
 
-    // Calculate position along circular path
-    const t = swirl.age / swirl.lifetime;
-    const fadeIn = Math.min(t * 4, 1); // Slower fade in
-    const fadeOut = Math.max(0, 1 - Math.pow(t, 0.7)); // Faster fade out
-    const fade = fadeIn * fadeOut;
+    // Slight horizontal sway for organic movement
+    const horizontalSway = Math.sin(audioPhase * 3 + bandIndex * 0.5) * force * 0.1;
 
-    swirl.phase += swirl.speed * (swirl.clockwise ? 1 : -1);
-    const x = swirl.cx + Math.cos(swirl.phase) * swirl.radiusSwirl;
-    const y = swirl.cy + Math.sin(swirl.phase) * swirl.radiusSwirl;
-
-    // Calculate tangent for drag direction (perpendicular to radius)
-    const tangentAngle = swirl.phase + (swirl.clockwise ? Math.PI / 2 : -Math.PI / 2);
-    const fx = Math.cos(tangentAngle) * force * swirl.intensity * fade * 0.8;
-    const fy = Math.sin(tangentAngle) * force * swirl.intensity * fade * 0.8;
-
-    sim.inject(x, y, fx, fy, dye * fade * 0.3, radius * 0.9);
-  }
-
-  // Overall music energy creates subtle flowing lines (much less aggressive)
-  if (audio.overall > 0.4 * sensitivity && frameCount % 3 === 0) { // Only every 3rd frame
-    const numLines = Math.floor(audio.overall * sensitivity * 1.5); // Fewer lines
-    for (let i = 0; i < numLines; i++) {
-      // Create drag-like strokes across the fluid
-      const angle = audioPhase + (i / numLines) * Math.PI * 2;
-      const startX = 0.5 + Math.cos(angle) * 0.3;
-      const startY = 0.5 + Math.sin(angle) * 0.3;
-
-      // Drag direction
-      const dragAngle = angle + Math.PI / 2 + (Math.random() - 0.5) * 0.4;
-      const dragForce = audio.overall * force * sensitivity * 0.4; // Much less force
-      const fx = Math.cos(dragAngle) * dragForce;
-      const fy = Math.sin(dragAngle) * dragForce;
-
-      sim.inject(startX, startY, fx, fy, dye * audio.overall * 0.25, radius * 0.6); // Less dye
-    }
-  }
-
-  // Mid frequencies create flowing movements (more selective)
-  if (audio.mid > 0.5 * sensitivity && frameCount % 2 === 0) { // Only every other frame
-    const numMidSwirls = 1 + Math.floor(audio.mid * 1.5); // Fewer swirls
-    for (let i = 0; i < numMidSwirls; i++) {
-      const angle = audioPhase * 1.3 + (i / numMidSwirls) * Math.PI * 2;
-      const x = 0.5 + Math.cos(angle) * 0.22;
-      const y = 0.5 + Math.sin(angle) * 0.22;
-      const perpAngle = angle + Math.PI / 2;
-
-      const fx = Math.cos(perpAngle) * force * audio.mid * sensitivity * 0.4;
-      const fy = Math.sin(perpAngle) * force * audio.mid * sensitivity * 0.4;
-
-      sim.inject(x, y, fx, fy, dye * audio.mid * 0.2, radius * 0.5); // Less dye
-    }
-  }
-
-  // Treble creates subtle sparkles (more selective)
-  if (audio.treble > 0.55 * sensitivity && Math.random() > 0.8) { // Less frequent
-    const x = 0.25 + Math.random() * 0.5;
-    const y = 0.25 + Math.random() * 0.5;
-    const sparkleAngle = Math.random() * Math.PI * 2;
-    const sparkleForce = audio.treble * force * sensitivity * 0.3;
-
+    // Inject gentle upward push with subtle horizontal drift
     sim.inject(
-      x, y,
-      Math.cos(sparkleAngle) * sparkleForce,
-      Math.sin(sparkleAngle) * sparkleForce,
-      dye * audio.treble * 0.3, // Much less dye
-      radius * 0.35
+      x,
+      y,
+      horizontalSway,
+      -upwardForce, // Negative Y = upward
+      dye * amplitude * 0.15,
+      radius * 0.4
     );
+  });
+
+  // For detected peaks (strong tones), create more visible rising streams
+  audio.peaks.forEach((peak) => {
+    // Map peak frequency to horizontal position
+    const x = peak.frequency * 0.8 + 0.1;
+
+    // Start from bottom
+    const y = 0.92;
+
+    // Stronger upward motion for prominent tones
+    const upwardForce = peak.amplitude * force * sensitivity * 0.8;
+
+    // Gentle horizontal drift based on phase
+    const drift = Math.sin(audioPhase * 2 + peak.frequency * 10) * force * 0.15;
+
+    // Create a more visible rising column
+    sim.inject(
+      x,
+      y,
+      drift,
+      -upwardForce, // Strong upward push
+      dye * peak.amplitude * 0.25,
+      radius * 0.6
+    );
+
+    // Add a few particles along the rising path for organic trail effect
+    if (peak.amplitude > 0.5 * sensitivity && Math.random() > 0.7) {
+      const trailY = 0.92 - (Math.random() * 0.15); // Slightly above bottom
+      sim.inject(
+        x + (Math.random() - 0.5) * 0.02, // Small x variation
+        trailY,
+        drift * 0.5,
+        -upwardForce * 0.7,
+        dye * peak.amplitude * 0.15,
+        radius * 0.3
+      );
+    }
+  });
+
+  // Subtle background flow - gentle upward drift for ambience
+  if (frameCount % 4 === 0) {
+    const overallEnergy = audio.bands.reduce((a, b) => a + b, 0) / audio.bands.length;
+
+    if (overallEnergy > 0.1 * sensitivity) {
+      // Create a few gentle upward currents across the width
+      const numCurrents = 2 + Math.floor(overallEnergy * 2);
+
+      for (let i = 0; i < numCurrents; i++) {
+        const x = (i / numCurrents) + Math.random() * (1 / numCurrents);
+        const y = 0.88 + Math.random() * 0.1; // Bottom region
+
+        sim.inject(
+          x,
+          y,
+          (Math.random() - 0.5) * force * 0.1, // Minimal horizontal drift
+          -overallEnergy * force * sensitivity * 0.3, // Gentle upward
+          dye * overallEnergy * 0.08,
+          radius * 0.5
+        );
+      }
+    }
   }
 }
 
