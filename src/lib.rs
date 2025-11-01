@@ -51,7 +51,7 @@ impl FluidSim {
             nx,
             ny,
             dt: 0.033,
-            viscosity: 0.01,
+            viscosity: 0.015,
             diffusion: 0.0001,
             vorticity: 0.0,
             u: vec![0.0; n],

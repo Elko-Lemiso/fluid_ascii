@@ -1,225 +1,220 @@
 import init, { FluidSim, AsciiRenderer } from "./pkg/wasm_fluid.js";
 
-const asciiEl = document.getElementById("ascii");
-const wallEl = document.getElementById("fluid-wall");
-const measureEl = document.getElementById("measure");
-const controls = {
-  dt: document.getElementById("dt"),
-  visc: document.getElementById("visc"),
-  diff: document.getElementById("diff"),
-  vort: document.getElementById("vort"),
-  force: document.getElementById("force"),
-  dye: document.getElementById("dye"),
-  radius: document.getElementById("radius"),
-  gamma: document.getElementById("gamma"),
-  contrast: document.getElementById("contrast"),
-  mode: document.getElementById("mode"),
-  dt_val: document.getElementById("dt_val"),
-  visc_val: document.getElementById("visc_val"),
-  diff_val: document.getElementById("diff_val"),
-  vort_val: document.getElementById("vort_val"),
-  force_val: document.getElementById("force_val"),
-  dye_val: document.getElementById("dye_val"),
-  rad_val: document.getElementById("rad_val"),
-  gamma_val: document.getElementById("gamma_val"),
-  contrast_val: document.getElementById("contrast_val"),
+// State
+const state = {
+  sim: null,
+  renderer: null,
+  lastPos: null,
+  velocity: { x: 0, y: 0 },
+  injecting: false,
+  cols: 0,
+  rows: 0
 };
-const startBtn = document.querySelector('[data-action="start"], #startBtn');
-const controlsBtn = document.querySelector('[data-action="controls"], #controlsBtn');
-const overlayEl = document.querySelector(".overlay");
 
-let sim, renderer;
-let cols = 0,
-  rows = 0;
-let lastX = 0,
-  lastY = 0,
-  hasLast = false;
-let velAvgX = 0, velAvgY = 0; // pointer velocity smoothing
-let injecting = false;
-let theta = 0; // unused now (no idle swirl)
-let interactive = false; // landing page background until user starts
+// DOM
+const el = {
+  ascii: document.getElementById("ascii"),
+  wall: document.getElementById("fluid-wall"),
+  measure: document.getElementById("measure"),
+  ui: document.getElementById("ui"),
+  startBtn: document.querySelector('[data-action="start"]'),
+  controlsBtn: document.querySelector('[data-action="controls"]')
+};
 
-// Color palette for manual mode
-const PALETTE = ["#7dd3fc", "#9be7ff", "#a7f3d0", "#86efac", "#c7d2fe", "#a5b4fc"];
-const PALETTE_INJECTING = ["#86efac", "#a7f3d0", "#fde047", "#fde68a", "#fca5a5", "#fb923c"];
+// Config
+const config = {
+  dt: 0.033,
+  viscosity: 0.015,
+  diffusion: 0.0001,
+  vorticity: 0,
+  force: 20,
+  dye: 0.7,
+  radius: 0.05,
+  gamma: 0.9,
+  contrast: 1.4,
+  forceScale: 25,
+  smoothing: 0.2
+};
 
-function setAsciiGradient(activity) {
-  // No gradient - removed
-}
-
-function charSize() {
-  measureEl.textContent = "M";
-  const rect = measureEl.getBoundingClientRect();
+// Utilities
+const getCharSize = () => {
+  el.measure.textContent = "M";
+  const rect = el.measure.getBoundingClientRect();
   return { w: rect.width, h: rect.height };
-}
+};
 
-function fitGrid() {
-  const { w, h } = charSize();
-  const rect = wallEl ? wallEl.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
-  // account for computed paddings of wall and ascii
-  const wallStyles = wallEl ? getComputedStyle(wallEl) : null;
-  const asciiStyles = getComputedStyle(asciiEl);
-  const wallPadX = wallStyles ? parseFloat(wallStyles.paddingLeft) + parseFloat(wallStyles.paddingRight) : 0;
-  const wallPadY = wallStyles ? parseFloat(wallStyles.paddingTop) + parseFloat(wallStyles.paddingBottom) : 0;
-  const asciiPadX = parseFloat(asciiStyles.paddingLeft) + parseFloat(asciiStyles.paddingRight);
-  const asciiPadY = parseFloat(asciiStyles.paddingTop) + parseFloat(asciiStyles.paddingBottom);
-  // ensure minimum content area by clamping to viewport-sized fallback
+const fitGrid = () => {
+  const { w, h } = getCharSize();
+  const rect = el.wall?.getBoundingClientRect() || {
+    width: window.innerWidth,
+    height: window.innerHeight
+  };
+
+  const getStyle = (elem) => elem ? getComputedStyle(elem) : null;
+  const getPadding = (styles) => {
+    if (!styles) return { x: 0, y: 0 };
+    return {
+      x: parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight),
+      y: parseFloat(styles.paddingTop) + parseFloat(styles.paddingBottom)
+    };
+  };
+
+  const wallPad = getPadding(getStyle(el.wall));
+  const asciiPad = getPadding(getStyle(el.ascii));
+
   const availW = Math.max(rect.width, window.innerWidth * 0.8);
   const availH = Math.max(rect.height, window.innerHeight * 0.7);
-  const innerW = Math.max(0, availW - wallPadX - asciiPadX);
-  const innerH = Math.max(0, availH - wallPadY - asciiPadY);
-  cols = Math.max(8, Math.floor(innerW / w));
-  rows = Math.max(8, Math.floor(innerH / h));
-  if (sim) sim.resize(cols, rows);
-}
 
-function updateParams() {
-  const dt = parseFloat(controls.dt.value);
-  const visc = parseFloat(controls.visc.value);
-  const diff = parseFloat(controls.diff.value);
-  const vort = parseFloat(controls.vort.value);
-  const gamma = parseFloat(controls.gamma.value || '1.1');
-  const contrast = parseFloat(controls.contrast.value || '1.2');
-  sim.set_params(dt, visc, diff, vort);
-  controls.dt_val.textContent = dt.toFixed(3);
-  controls.visc_val.textContent = visc.toFixed(4);
-  controls.diff_val.textContent = diff.toFixed(4);
-  controls.vort_val.textContent = vort.toFixed(0);
-  controls.force_val.textContent = controls.force.value;
-  controls.dye_val.textContent = parseFloat(controls.dye.value).toFixed(2);
-  controls.rad_val.textContent = parseFloat(controls.radius.value).toFixed(3);
-  controls.gamma_val.textContent = gamma.toFixed(2);
-  controls.contrast_val.textContent = contrast.toFixed(2);
-}
+  const innerW = Math.max(0, availW - wallPad.x - asciiPad.x);
+  const innerH = Math.max(0, availH - wallPad.y - asciiPad.y);
 
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
+  state.cols = Math.max(8, Math.floor(innerW / w));
+  state.rows = Math.max(8, Math.floor(innerH / h));
 
-function onPointer(e, intensity = 1) {
-  const rect = asciiEl.getBoundingClientRect();
+  if (state.sim) state.sim.resize(state.cols, state.rows);
+};
+
+const updateParams = () => {
+  const controls = ["dt", "visc", "diff", "vort", "force", "dye", "radius", "gamma", "contrast"]
+    .reduce((acc, id) => {
+      const elem = document.getElementById(id);
+      if (elem) acc[id] = parseFloat(elem.value);
+      return acc;
+    }, {});
+
+  if (state.sim) {
+    state.sim.set_params(
+      controls.dt || config.dt,
+      controls.visc || config.viscosity,
+      controls.diff || config.diffusion,
+      controls.vort || config.vorticity
+    );
+  }
+
+  // Update display values
+  Object.entries(controls).forEach(([key, value]) => {
+    const display = document.getElementById(`${key}_val`);
+    if (display) {
+      display.textContent = key === "vort"
+        ? value.toFixed(0)
+        : value.toFixed(key === "dt" ? 3 : key.includes("rad") ? 3 : 2);
+    }
+  });
+};
+
+// Mouse interaction
+const inject = (e) => {
+  const rect = el.ascii.getBoundingClientRect();
   const x = (e.clientX - rect.left) / rect.width;
   const y = (e.clientY - rect.top) / rect.height;
-  const force = parseFloat(controls.force.value);
-  const dye = parseFloat(controls.dye.value);
-  const radius = parseFloat(controls.radius.value);
 
-  let fx = 0,
-    fy = 0;
-  if (hasLast) {
-    const dx = x - lastX;
-    const dy = y - lastY;
-    // Direct force proportional to mouse velocity
-    // Balanced to create vortexes without blasting existing dye away
-    const targetFx = dx * force * intensity * 60;
-    const targetFy = dy * force * intensity * 60;
-    // Smooth with EMA to avoid jitter
-    velAvgX = velAvgX + 0.4 * (targetFx - velAvgX);
-    velAvgY = velAvgY + 0.4 * (targetFy - velAvgY);
-    fx = velAvgX;
-    fy = velAvgY;
+  const force = parseFloat(document.getElementById("force")?.value || config.force);
+  const dye = parseFloat(document.getElementById("dye")?.value || config.dye);
+  const radius = parseFloat(document.getElementById("radius")?.value || config.radius);
+
+  let fx = 0, fy = 0;
+
+  if (state.lastPos) {
+    const dx = x - state.lastPos.x;
+    const dy = y - state.lastPos.y;
+
+    const targetFx = dx * force * config.forceScale;
+    const targetFy = dy * force * config.forceScale;
+
+    state.velocity.x += config.smoothing * (targetFx - state.velocity.x);
+    state.velocity.y += config.smoothing * (targetFy - state.velocity.y);
+
+    fx = state.velocity.x;
+    fy = state.velocity.y;
   }
-  hasLast = true;
-  lastX = x;
-  lastY = y;
-  sim.inject(x, y, fx, fy, dye * (0.5 + 0.5 * intensity), radius);
-}
 
-function onDown(e) {
-  interactive = true;  // Allow interaction immediately
-  injecting = true;
-  try { asciiEl.setPointerCapture(e.pointerId); } catch {}
-  // Reset EMA state to prevent previous drag momentum from interfering
-  velAvgX = 0;
-  velAvgY = 0;
-  hasLast = false;  // Force fresh start for this drag
-}
-function onUp(e) {
-  injecting = false;
-  hasLast = false;
-  try { asciiEl.releasePointerCapture(e.pointerId); } catch {}
-}
+  state.lastPos = { x, y };
+  state.sim.inject(x, y, fx, fy, dye * 0.75, radius);
+};
 
-function addListeners() {
+const handlePointerDown = (e) => {
+  state.injecting = true;
+  state.velocity = { x: 0, y: 0 };
+  state.lastPos = null;
+  try { el.ascii.setPointerCapture(e.pointerId); } catch {}
+};
+
+const handlePointerUp = (e) => {
+  state.injecting = false;
+  state.lastPos = null;
+  try { el.ascii.releasePointerCapture(e.pointerId); } catch {}
+};
+
+const handlePointerMove = (e) => {
+  if (state.injecting) inject(e);
+};
+
+// Event listeners
+const addListeners = () => {
   window.addEventListener("resize", () => {
     fitGrid();
-    if (interactive) asciiEl.focus();
-    hasLast = false;
-  });
-  ["dt", "visc", "diff", "vort", "force", "dye", "radius", "gamma", "contrast"].forEach((id) => {
-    controls[id].addEventListener("input", updateParams, { passive: true });
+    state.lastPos = null;
   });
 
-  asciiEl.addEventListener("pointerdown", onDown);
-  window.addEventListener("pointerup", onUp, { passive: true });
-  window.addEventListener("pointercancel", onUp, { passive: true });
-  asciiEl.addEventListener("pointerleave", () => { injecting = false; hasLast = false; });
-  asciiEl.addEventListener("pointerenter", () => {
-    // don't wipe dye; only start a new stroke on next move
-    hasLast = false;
+  ["dt", "visc", "diff", "vort", "force", "dye", "radius", "gamma", "contrast"]
+    .forEach(id => {
+      const elem = document.getElementById(id);
+      if (elem) elem.addEventListener("input", updateParams, { passive: true });
+    });
+
+  el.ascii.addEventListener("pointerdown", handlePointerDown);
+  window.addEventListener("pointerup", handlePointerUp, { passive: true });
+  window.addEventListener("pointercancel", handlePointerUp, { passive: true });
+  el.ascii.addEventListener("pointerleave", () => {
+    state.injecting = false;
+    state.lastPos = null;
   });
-  asciiEl.addEventListener("pointermove", (e) => {
-    // Only inject during active drag, not on hover
-    if (injecting) {
-      onPointer(e, 1.0);
+  el.ascii.addEventListener("pointerenter", () => state.lastPos = null);
+  el.ascii.addEventListener("pointermove", handlePointerMove);
+
+  el.startBtn?.addEventListener("click", () => el.ascii.focus());
+  el.controlsBtn?.addEventListener("click", () => {
+    if (el.ui) {
+      el.ui.style.display = el.ui.style.display === "none" ? "grid" : "none";
     }
   });
+};
 
-  if (startBtn) {
-    startBtn.addEventListener("click", () => {
-      interactive = true;
-      if (overlayEl) overlayEl.style.display = "none";
-      asciiEl.focus();
-    });
-  }
-  if (controlsBtn) {
-    controlsBtn.addEventListener("click", () => {
-      const ui = document.getElementById("ui");
-      if (!ui) return;
-      ui.style.display = ui.style.display === "none" ? "grid" : "none";
-    });
-  }
-}
+// Animation loop
+const animate = () => {
+  state.sim.step();
 
-let frameCount = 0;
-function renderLoop() {
-  sim.step();
-  const gamma = parseFloat(controls.gamma.value || '0.9');
-  const contrast = parseFloat(controls.contrast.value || '1.4');
+  const gamma = parseFloat(document.getElementById("gamma")?.value || config.gamma);
+  const contrast = parseFloat(document.getElementById("contrast")?.value || config.contrast);
 
-  const s = renderer.render_auto(sim.dye_ptr(), sim.width(), sim.height(), gamma, contrast);
-  asciiEl.textContent = s;
+  el.ascii.textContent = state.renderer.render_auto(
+    state.sim.dye_ptr(),
+    state.sim.width(),
+    state.sim.height(),
+    gamma,
+    contrast
+  );
 
-  // Debug: log dye stats every 60 frames
-  if (frameCount++ % 60 === 0) {
-    const dyePtr = sim.dye_ptr();
-    const dyeArray = new Float32Array(window.wasmMemory.buffer, dyePtr, sim.width() * sim.height());
-    let max = 0, sum = 0, count = 0;
-    for (let i = 0; i < dyeArray.length; i++) {
-      if (dyeArray[i] > max) max = dyeArray[i];
-      sum += dyeArray[i];
-      if (dyeArray[i] > 0.01) count++;
-    }
-    console.log(`Dye - max: ${max.toFixed(3)}, avg: ${(sum/dyeArray.length).toFixed(4)}, cells>0.01: ${count}`);
-  }
+  requestAnimationFrame(animate);
+};
 
-  requestAnimationFrame(renderLoop);
-}
+// Initialize
+const init_app = async () => {
+  await init();
 
-async function main() {
-  const wasm = await init();
-  window.wasmMemory = wasm.memory;
-  renderer = new AsciiRenderer();
+  state.renderer = new AsciiRenderer();
   fitGrid();
-  sim = new FluidSim(cols, rows);
-  const ui = document.getElementById("ui");
-  if (ui) ui.style.display = "none";
+  state.sim = new FluidSim(state.cols, state.rows);
+
+  if (el.ui) el.ui.style.display = "none";
+
   updateParams();
   addListeners();
-  asciiEl.tabIndex = 0;
-  console.log(`Grid: ${cols}x${rows} = ${cols*rows} cells`);
-  // Start with blank slate - only show what user creates
-  renderLoop();
-}
 
-main();
+  el.ascii.tabIndex = 0;
+  console.log(`Grid: ${state.cols}×${state.rows} (${state.cols * state.rows} cells)`);
+
+  animate();
+};
+
+init_app();
