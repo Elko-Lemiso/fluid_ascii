@@ -125,18 +125,39 @@ function onPointer(e, intensity = 1) {
   sim.inject(x, y, fx, fy, dye * (0.5 + 0.5 * intensity), radius);
 }
 
+let pointerDownTime = 0;
+let pointerMoved = false;
+
 function onDown(e) {
   interactive = true;  // Allow interaction immediately
   injecting = true;
+  pointerDownTime = Date.now();
+  pointerMoved = false;
   try { asciiEl.setPointerCapture(e.pointerId); } catch {}
   // Reset EMA state to prevent previous drag momentum from interfering
   velAvgX = 0;
   velAvgY = 0;
   hasLast = false;  // Force fresh start for this drag
 }
+
 function onUp(e) {
+  const clickDuration = Date.now() - pointerDownTime;
+
+  // If it was a quick tap/click (< 200ms) and no movement, create ripple
+  if (clickDuration < 200 && !pointerMoved) {
+    const rect = asciiEl.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    const radius = parseFloat(controls.radius.value);
+    const dye = parseFloat(controls.dye.value);
+
+    // Create ripple effect
+    sim.inject_ripple(x, y, 20, radius * 1.5, dye);
+  }
+
   injecting = false;
   hasLast = false;
+  pointerMoved = false;
   try { asciiEl.releasePointerCapture(e.pointerId); } catch {}
 }
 
@@ -161,6 +182,7 @@ function addListeners() {
   asciiEl.addEventListener("pointermove", (e) => {
     // Only inject during active drag, not on hover
     if (injecting) {
+      pointerMoved = true;
       onPointer(e, 1.0);
     }
   });
