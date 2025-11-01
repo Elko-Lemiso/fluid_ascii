@@ -52,6 +52,7 @@ let dataArray = null;
 let audioEnabled = false;
 let audioSensitivity = 1.0;
 let audioPhase = 0; // For creating smooth organic movements
+let smoothedBands = []; // Smoothed frequency bands for continuity
 
 // Color palette for manual mode
 const PALETTE = ["#7dd3fc", "#9be7ff", "#a7f3d0", "#86efac", "#c7d2fe", "#a5b4fc"];
@@ -160,20 +161,32 @@ function getAudioData() {
   // Lower indices = bass/low frequencies, higher = treble/high frequencies
   const numBands = 12; // Like musical octaves
   const bandSize = Math.floor(dataArray.length / numBands);
-  const bands = [];
+  const rawBands = [];
 
   for (let i = 0; i < numBands; i++) {
     const start = i * bandSize;
     const end = start + bandSize;
     const bandData = dataArray.slice(start, end);
     const avg = bandData.reduce((a, b) => a + b, 0) / bandData.length / 255;
-    bands.push(avg);
+    rawBands.push(avg);
   }
 
-  // Find peaks in frequency spectrum (dominant tones)
+  // Initialize smoothed bands if needed
+  if (smoothedBands.length === 0) {
+    smoothedBands = [...rawBands];
+  }
+
+  // Smooth bands with exponential moving average for continuity
+  const smoothingFactor = 0.3; // Lower = smoother, higher = more responsive
+  const bands = rawBands.map((raw, i) => {
+    smoothedBands[i] = smoothedBands[i] * (1 - smoothingFactor) + raw * smoothingFactor;
+    return smoothedBands[i];
+  });
+
+  // Find peaks in frequency spectrum (dominant tones) with higher threshold
   const peaks = [];
   for (let i = 1; i < bands.length - 1; i++) {
-    if (bands[i] > bands[i-1] && bands[i] > bands[i+1] && bands[i] > 0.2) {
+    if (bands[i] > bands[i-1] && bands[i] > bands[i+1] && bands[i] > 0.3) {
       peaks.push({ frequency: i / numBands, amplitude: bands[i] });
     }
   }
@@ -190,97 +203,91 @@ function applyAudioToFluid() {
   const dye = parseFloat(controls.dye.value);
   const force = parseFloat(controls.force.value);
 
-  audioPhase += 0.02;
+  audioPhase += 0.015; // Slower phase for smoother motion
 
-  // For each frequency band, create rising organic movements from bottom
-  audio.bands.forEach((amplitude, bandIndex) => {
-    if (amplitude < 0.15 * sensitivity) return; // Skip quiet bands
+  // Only inject every few frames for smoother, less jarring effect
+  const shouldInjectBands = frameCount % 3 === 0;
+  const shouldInjectPeaks = frameCount % 2 === 0;
 
-    // Map frequency band to horizontal position (like a piano keyboard)
-    // Low frequencies on left, high frequencies on right
-    const xPosition = (bandIndex / audio.bands.length) * 0.8 + 0.1;
+  // For each frequency band, create very gentle rising movements from bottom
+  if (shouldInjectBands) {
+    audio.bands.forEach((amplitude, bandIndex) => {
+      if (amplitude < 0.2 * sensitivity) return; // Higher threshold
 
-    // Add subtle horizontal variation for organic feel
-    const xOffset = Math.sin(audioPhase * 2 + bandIndex) * 0.05;
-    const x = xPosition + xOffset;
+      // Map frequency band to horizontal position (like a piano keyboard)
+      const xPosition = (bandIndex / audio.bands.length) * 0.7 + 0.15;
 
-    // Always start from bottom (y = 0.95 = near bottom)
-    const y = 0.95;
+      // Very subtle horizontal variation for organic feel
+      const xOffset = Math.sin(audioPhase * 1.5 + bandIndex) * 0.03;
+      const x = xPosition + xOffset;
 
-    // Upward force proportional to amplitude - organic rising motion
-    const upwardForce = amplitude * force * sensitivity * 0.5;
+      // Always start from bottom
+      const y = 0.94;
 
-    // Slight horizontal sway for organic movement
-    const horizontalSway = Math.sin(audioPhase * 3 + bandIndex * 0.5) * force * 0.1;
+      // Gentle upward force - much less aggressive
+      const upwardForce = amplitude * force * sensitivity * 0.25;
 
-    // Inject gentle upward push with subtle horizontal drift
-    sim.inject(
-      x,
-      y,
-      horizontalSway,
-      -upwardForce, // Negative Y = upward
-      dye * amplitude * 0.15,
-      radius * 0.4
-    );
-  });
+      // Very slight horizontal sway
+      const horizontalSway = Math.sin(audioPhase * 2 + bandIndex * 0.3) * force * 0.05;
 
-  // For detected peaks (strong tones), create more visible rising streams
-  audio.peaks.forEach((peak) => {
-    // Map peak frequency to horizontal position
-    const x = peak.frequency * 0.8 + 0.1;
-
-    // Start from bottom
-    const y = 0.92;
-
-    // Stronger upward motion for prominent tones
-    const upwardForce = peak.amplitude * force * sensitivity * 0.8;
-
-    // Gentle horizontal drift based on phase
-    const drift = Math.sin(audioPhase * 2 + peak.frequency * 10) * force * 0.15;
-
-    // Create a more visible rising column
-    sim.inject(
-      x,
-      y,
-      drift,
-      -upwardForce, // Strong upward push
-      dye * peak.amplitude * 0.25,
-      radius * 0.6
-    );
-
-    // Add a few particles along the rising path for organic trail effect
-    if (peak.amplitude > 0.5 * sensitivity && Math.random() > 0.7) {
-      const trailY = 0.92 - (Math.random() * 0.15); // Slightly above bottom
+      // Inject gentle upward push with subtle horizontal drift
       sim.inject(
-        x + (Math.random() - 0.5) * 0.02, // Small x variation
-        trailY,
-        drift * 0.5,
-        -upwardForce * 0.7,
-        dye * peak.amplitude * 0.15,
-        radius * 0.3
+        x,
+        y,
+        horizontalSway,
+        -upwardForce, // Negative Y = upward
+        dye * amplitude * 0.08, // Much less dye
+        radius * 0.5
       );
-    }
-  });
+    });
+  }
 
-  // Subtle background flow - gentle upward drift for ambience
-  if (frameCount % 4 === 0) {
+  // For detected peaks (strong tones), create smooth rising streams
+  if (shouldInjectPeaks && audio.peaks.length > 0) {
+    audio.peaks.forEach((peak) => {
+      // Map peak frequency to horizontal position
+      const x = peak.frequency * 0.7 + 0.15;
+
+      // Start from bottom
+      const y = 0.93;
+
+      // Smooth upward motion
+      const upwardForce = peak.amplitude * force * sensitivity * 0.4;
+
+      // Gentle horizontal drift based on phase
+      const drift = Math.sin(audioPhase * 1.8 + peak.frequency * 8) * force * 0.08;
+
+      // Create a gentle rising column
+      sim.inject(
+        x,
+        y,
+        drift,
+        -upwardForce,
+        dye * peak.amplitude * 0.12,
+        radius * 0.7
+      );
+    });
+  }
+
+  // Very subtle background flow - only when there's significant energy
+  if (frameCount % 6 === 0) {
     const overallEnergy = audio.bands.reduce((a, b) => a + b, 0) / audio.bands.length;
 
-    if (overallEnergy > 0.1 * sensitivity) {
-      // Create a few gentle upward currents across the width
-      const numCurrents = 2 + Math.floor(overallEnergy * 2);
+    if (overallEnergy > 0.15 * sensitivity) {
+      // Create gentle upward ambience
+      const numCurrents = 1 + Math.floor(overallEnergy * 1.5);
 
       for (let i = 0; i < numCurrents; i++) {
         const x = (i / numCurrents) + Math.random() * (1 / numCurrents);
-        const y = 0.88 + Math.random() * 0.1; // Bottom region
+        const y = 0.90 + Math.random() * 0.08;
 
         sim.inject(
           x,
           y,
-          (Math.random() - 0.5) * force * 0.1, // Minimal horizontal drift
-          -overallEnergy * force * sensitivity * 0.3, // Gentle upward
-          dye * overallEnergy * 0.08,
-          radius * 0.5
+          (Math.random() - 0.5) * force * 0.05, // Very minimal horizontal drift
+          -overallEnergy * force * sensitivity * 0.2, // Gentle upward
+          dye * overallEnergy * 0.05, // Very low dye
+          radius * 0.6
         );
       }
     }
