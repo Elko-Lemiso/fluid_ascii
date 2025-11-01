@@ -192,62 +192,39 @@ impl FluidSim {
         let cx = (ripple.x * self.nx as f32) as isize;
         let cy = (ripple.y * self.ny as f32) as isize;
 
-        // Ripple expands outward smoothly
-        let progress = ripple.age / ripple.max_age; // 0 to 1
+        // How far through the ripple animation (0 = start, 1 = done)
+        let progress = ripple.age / ripple.max_age;
 
-        // Smooth ease-out for natural expansion
-        let eased_progress = 1.0 - (1.0 - progress).powf(2.0);
-        let current_radius = ripple.radius * eased_progress * 4.0; // Expand to 4x
+        // Current radius grows over time
+        let current_radius = ripple.radius * progress * 3.5;
+        let r = (current_radius * self.nx.min(self.ny) as f32) as isize;
 
-        let r_cells = (current_radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
-        let max_r = (ripple.radius * 4.0 * (self.nx.min(self.ny) as f32)) as isize;
+        // How much the ripple has faded
+        let fade = 1.0 - progress;
 
-        for j in -max_r..=max_r {
-            for i in -max_r..=max_r {
-                let dx = i as f32;
-                let dy_ = j as f32;
-                let dist = (dx * dx + dy_ * dy_).sqrt();
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let dist = ((dx * dx + dy * dy) as f32).sqrt();
+                if dist < 1.0 { continue; }
 
-                if dist < 0.1 { continue; }
+                // How close are we to the expanding ring?
+                let ring_center = r as f32;
+                let ring_width = (ripple.radius * self.nx.min(self.ny) as f32 * 0.4).max(3.0);
+                let closeness = 1.0 - ((dist - ring_center).abs() / ring_width).min(1.0);
 
-                let normalized_dist = dist / r_cells as f32;
+                if closeness > 0.1 {
+                    let idx = self.idx(cx + dx, cy + dy);
 
-                // Create gentle wave with single peak at the expanding front
-                let wave_width = 0.3; // Width of the wave front
-                let dist_from_front = (normalized_dist - 1.0).abs();
+                    // Strength of push at this point
+                    let strength = closeness * fade * 0.3;
 
-                // Gaussian-like wave shape for smooth, natural ripple
-                let wave_shape = (-dist_from_front * dist_from_front / (wave_width * wave_width)).exp();
+                    // Push outward in radial direction
+                    let nx = dx as f32 / dist;
+                    let ny = dy as f32 / dist;
 
-                if wave_shape > 0.01 && normalized_dist > 0.3 {
-                    let id = self.idx(cx + i, cy + j);
-
-                    // Very gentle fade over lifetime
-                    let lifetime_fade = (1.0 - progress).powf(1.2);
-
-                    // Overall wave strength
-                    let wave_strength = wave_shape * lifetime_fade;
-
-                    // Get existing velocity at this point
-                    let existing_vel_x = self.u[id];
-                    let existing_vel_y = self.v[id];
-                    let existing_speed = (existing_vel_x * existing_vel_x + existing_vel_y * existing_vel_y).sqrt();
-
-                    // Radial outward direction
-                    let dir_x = dx / dist;
-                    let dir_y = dy_ / dist;
-
-                    // Adaptive force: weaker where fluid is already moving
-                    let adaptive_strength = (1.0 - (existing_speed / 10.0).min(0.8));
-                    let force = ripple.strength * wave_strength * 0.25 * adaptive_strength;
-
-                    // Add to existing velocity instead of replacing
-                    self.u[id] += dir_x * force;
-                    self.v[id] += dir_y * force;
-
-                    // Gentle dye addition that blends with existing
-                    let dye_amount = ripple.dye * wave_strength * 0.2;
-                    self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
+                    self.u[idx] += nx * ripple.strength * strength;
+                    self.v[idx] += ny * ripple.strength * strength;
+                    self.dye[idx] = (self.dye[idx] + ripple.dye * strength * 0.3).min(1.0);
                 }
             }
         }
