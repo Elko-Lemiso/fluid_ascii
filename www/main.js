@@ -30,6 +30,7 @@ const startBtn = document.querySelector('[data-action="start"], #startBtn');
 const controlsBtn = document.querySelector('[data-action="controls"], #controlsBtn');
 const audioToggleBtn = document.getElementById("audioToggle");
 const audioStatusEl = document.getElementById("audio_status");
+const renderModeSelect = document.getElementById("renderMode");
 const overlayEl = document.querySelector(".overlay");
 
 let sim, renderer;
@@ -351,6 +352,15 @@ function addListeners() {
   ["dt", "visc", "diff", "vort", "force", "dye", "radius", "gamma", "contrast", "sensitivity"].forEach((id) => {
     controls[id].addEventListener("input", updateParams, { passive: true });
   });
+
+  // Render mode selector
+  if (renderModeSelect) {
+    renderModeSelect.addEventListener("change", () => {
+      const mode = renderModeSelect.value;
+      renderer.set_mode(mode);
+      console.log(`Switched to ${mode} mode`);
+    });
+  }
 
   // Audio toggle button
   if (audioToggleBtn) {

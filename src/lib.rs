@@ -531,10 +531,24 @@ pub struct AsciiRenderer {
 impl AsciiRenderer {
     #[wasm_bindgen(constructor)]
     pub fn new() -> AsciiRenderer {
-        // Pure emoji ramp from subtle to intense
+        // Default to color square emojis
         let ramp_str = "⚪🟣🟢🟡🟠🔴🟥🟦🟧🟨🟩🟪🟫⬛⬜";
         let ramp: Vec<char> = ramp_str.chars().collect();
         AsciiRenderer { ramp, ema_min: 0.0, ema_max: 1.0, ema_alpha: 0.08 }
+    }
+
+    #[wasm_bindgen]
+    pub fn set_mode(&mut self, mode: &str) {
+        let ramp_str = match mode {
+            "ascii" => " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
+            "color_squares" => "⚪🟣🟢🟡🟠🔴🟥🟦🟧🟨🟩🟪🟫⬛⬜",
+            "emoji_full" => "🌑🌘🌗🌖🌕🌝💧💦🌊🫧🔵🔷🔹💠💙🩵💎✨🌟⭐💫✴️⚡🌠🔆💥🔥🌞",
+            "braille" => "⠀⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿⡀⡁⡂⡃⡄⡅⡆⡇⡈⡉⡊⡋⡌⡍⡎⡏",
+            "blocks" => " ░▒▓█",
+            "dots" => " .·:∴∷•●◉⬤",
+            _ => "⚪🟣🟢🟡🟠🔴🟥🟦🟧🟨🟩🟪🟫⬛⬜", // default to color squares
+        };
+        self.ramp = ramp_str.chars().collect();
     }
 
     pub fn render(&self, dye: *const f32, width: usize, height: usize) -> String {
