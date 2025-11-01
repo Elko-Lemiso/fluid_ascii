@@ -89,6 +89,8 @@ function charSize(mode = "color_squares") {
 function fitGrid() {
   const { w, h } = charSize(currentMode);
   const rect = wallEl ? wallEl.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
+  const isMobile = window.innerWidth < 768;
+
   // account for computed paddings of wall and ascii
   const wallStyles = wallEl ? getComputedStyle(wallEl) : null;
   const asciiStyles = getComputedStyle(asciiEl);
@@ -103,12 +105,21 @@ function fitGrid() {
   const innerW = Math.max(0, availW - wallPadX - asciiPadX);
   const innerH = Math.max(0, availH - wallPadY - asciiPadY);
 
-  // Ensure we fill the full width
-  cols = Math.max(8, Math.floor(innerW / w));
-  rows = Math.max(8, Math.floor(innerH / h));
+  // Calculate base grid size
+  let baseCols = Math.max(8, Math.floor(innerW / w));
+  let baseRows = Math.max(8, Math.floor(innerH / h));
+
+  // Reduce resolution significantly on mobile for performance
+  if (isMobile) {
+    baseCols = Math.floor(baseCols * 0.6); // 40% fewer columns
+    baseRows = Math.floor(baseRows * 0.6); // 40% fewer rows
+  }
+
+  cols = baseCols;
+  rows = baseRows;
 
   if (sim) sim.resize(cols, rows);
-  console.log(`Grid resized: ${cols}x${rows} (char: ${w.toFixed(2)}x${h.toFixed(2)}px, mode: ${currentMode})`);
+  console.log(`Grid resized: ${cols}x${rows} (mobile: ${isMobile}, char: ${w.toFixed(2)}x${h.toFixed(2)}px, mode: ${currentMode})`);
 }
 
 function updateParams() {
@@ -338,12 +349,15 @@ function applyAudioToFluid() {
   }
 
   // Ambient gentle upward flow based on overall energy across FULL WIDTH
-  if (frameCount % 5 === 0) {
+  // Skip more frames on mobile
+  const ambientFrameSkip = isMobile ? 8 : 5;
+
+  if (frameCount % ambientFrameSkip === 0) {
     const overallEnergy = audio.bands.reduce((a, b) => a + b, 0) / audio.bands.length;
 
     if (overallEnergy > 0.12 * sensitivity) {
       // Create smooth background flow across entire width
-      const numFlows = 3;
+      const numFlows = isMobile ? 2 : 3; // Fewer on mobile
 
       for (let i = 0; i < numFlows; i++) {
         const x = (i / numFlows) + Math.random() * (1 / numFlows);
