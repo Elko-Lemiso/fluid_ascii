@@ -236,12 +236,12 @@ function applyAudioToFluid() {
 
   audioPhase += 0.01; // Slow global phase
 
-  // On beat: create emphasis with gentle pulse from bottom
+  // On beat: create emphasis with gentle pulse from bottom across FULL WIDTH
   if (audio.isBeat) {
-    const numPulses = 3 + Math.floor(Math.random() * 3);
+    const numPulses = 4 + Math.floor(Math.random() * 4);
 
     for (let i = 0; i < numPulses; i++) {
-      const x = 0.2 + (i / numPulses) * 0.6;
+      const x = (i / numPulses) + (Math.random() * (1 / numPulses));
       const y = 0.95;
 
       sim.inject(
@@ -260,11 +260,11 @@ function applyAudioToFluid() {
   audio.bands.forEach((amplitude, bandIndex) => {
     if (amplitude < 0.15 * sensitivity) return;
 
-    // Map frequency to position
-    const xBase = (bandIndex / audio.bands.length) * 0.7 + 0.15;
+    // Map frequency to position across FULL WIDTH (0 to 1)
+    const xBase = (bandIndex / audio.bands.length);
 
     // Oscillate position with beat phase for dancing effect
-    const xOffset = Math.sin(beatPhase * Math.PI * 2 + bandIndex) * 0.04;
+    const xOffset = Math.sin(beatPhase * Math.PI * 2 + bandIndex) * 0.03;
     const x = xBase + xOffset;
 
     const y = 0.94;
@@ -286,16 +286,16 @@ function applyAudioToFluid() {
     );
   });
 
-  // Ambient gentle upward flow based on overall energy
+  // Ambient gentle upward flow based on overall energy across FULL WIDTH
   if (frameCount % 5 === 0) {
     const overallEnergy = audio.bands.reduce((a, b) => a + b, 0) / audio.bands.length;
 
     if (overallEnergy > 0.12 * sensitivity) {
-      // Create smooth background flow
-      const numFlows = 2;
+      // Create smooth background flow across entire width
+      const numFlows = 3;
 
       for (let i = 0; i < numFlows; i++) {
-        const x = 0.3 + Math.random() * 0.4;
+        const x = (i / numFlows) + Math.random() * (1 / numFlows);
         const y = 0.92 + Math.random() * 0.06;
 
         // Modulate with beat phase
