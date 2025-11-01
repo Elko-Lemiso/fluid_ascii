@@ -24,10 +24,11 @@
     "url": "https://github.com/yourusername/fluid-ascii.git"
   },
   "scripts": {
-    "build": "echo 'WASM already built'",
-    "build:local": "wasm-pack build --target web --out-dir www/pkg",
+    "dev": "python3 -m http.server 8000 --directory www",
+    "build": "wasm-pack build --target web --out-dir www/pkg",
     "build:bundler": "wasm-pack build --target bundler --out-dir pkg",
-    "build:nodejs": "wasm-pack build --target nodejs --out-dir pkg-node"
+    "deploy": "npm run build && vercel --prod",
+    "start": "npm run dev"
   },
   "devDependencies": {
     "wasm-pack": "^0.12.0"
