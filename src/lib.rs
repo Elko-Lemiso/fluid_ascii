@@ -17,6 +17,16 @@ fn clamp(value: f32, min: f32, max: f32) -> f32 {
     if value < min { min } else if value > max { max } else { value }
 }
 
+struct Ripple {
+    x: f32,
+    y: f32,
+    radius: f32,
+    strength: f32,
+    dye: f32,
+    age: f32,
+    max_age: f32,
+}
+
 #[wasm_bindgen]
 pub struct FluidSim {
     nx: usize,
@@ -40,6 +50,8 @@ pub struct FluidSim {
     activity: f32,
 
     obstacle: Vec<u8>,
+
+    ripples: Vec<Ripple>,
 }
 
 #[wasm_bindgen]
@@ -64,6 +76,7 @@ impl FluidSim {
             dye0: vec![0.0; n],
             activity: 0.0,
             obstacle: vec![0; n],
+            ripples: Vec::new(),
         }
     }
 
@@ -139,44 +152,81 @@ impl FluidSim {
         }
     }
 
-    // Create wave ripple - ring pattern that pushes outward then inward
+    // Start an animated ripple that will expand over time
     pub fn inject_ripple(&mut self, x: f32, y: f32, strength: f32, radius: f32, dye: f32) {
-        let cx = (x * self.nx as f32) as isize;
-        let cy = (y * self.ny as f32) as isize;
-        let r = (radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
+        self.ripples.push(Ripple {
+            x,
+            y,
+            radius,
+            strength,
+            dye,
+            age: 0.0,
+            max_age: 1.0, // 1 second duration
+        });
+    }
 
-        for j in -r..=r {
-            for i in -r..=r {
+    // Update ripples each frame
+    fn update_ripples(&mut self) {
+        // Update existing ripples
+        for ripple in &mut self.ripples {
+            ripple.age += self.dt;
+        }
+
+        // Clone ripple data to avoid borrow issues
+        let active_ripples: Vec<_> = self.ripples.iter()
+            .filter(|r| r.age < r.max_age)
+            .map(|r| (r.x, r.y, r.radius, r.strength, r.dye, r.age, r.max_age))
+            .collect();
+
+        // Apply forces from active ripples
+        for (x, y, radius, strength, dye, age, max_age) in active_ripples {
+            let ripple = Ripple { x, y, radius, strength, dye, age, max_age };
+            self.apply_ripple_forces(&ripple);
+        }
+
+        // Remove dead ripples
+        self.ripples.retain(|r| r.age < r.max_age);
+    }
+
+    fn apply_ripple_forces(&mut self, ripple: &Ripple) {
+        let cx = (ripple.x * self.nx as f32) as isize;
+        let cy = (ripple.y * self.ny as f32) as isize;
+
+        // Ripple expands outward - current radius increases with age
+        let progress = ripple.age / ripple.max_age; // 0 to 1
+        let current_radius = ripple.radius * progress * 3.0; // Expand to 3x original size
+        let ring_thickness = ripple.radius * 0.3; // Width of the wave front
+
+        let r_cells = (current_radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
+        let thickness_cells = (ring_thickness * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
+
+        for j in -r_cells..=r_cells {
+            for i in -r_cells..=r_cells {
                 let dx = i as f32;
                 let dy_ = j as f32;
-                let dist_sq = dx * dx + dy_ * dy_;
-                if dist_sq > 0.1 && dist_sq <= (r as f32) * (r as f32) {
+                let dist = (dx * dx + dy_ * dy_).sqrt();
+
+                // Only apply force in a ring at the current radius
+                let dist_from_ring = (dist - r_cells as f32).abs();
+
+                if dist > 0.1 && dist_from_ring < thickness_cells as f32 {
                     let id = self.idx(cx + i, cy + j);
-                    let dist = dist_sq.sqrt();
-                    let normalized_dist = dist / (r as f32); // 0 to 1
 
-                    // Create wave pattern: sine wave based on distance
-                    // Multiple rings with alternating push/pull
-                    let wave_frequency = 8.0; // number of rings
-                    let wave = (normalized_dist * wave_frequency * std::f32::consts::PI).sin();
+                    // Strength fades as ripple expands
+                    let fade = 1.0 - progress;
+                    let ring_strength = (1.0 - dist_from_ring / thickness_cells as f32) * fade;
 
-                    // Falloff envelope - stronger near center, weaker at edges
-                    let envelope = (1.0 - normalized_dist).max(0.0);
-
-                    // Combined wave strength
-                    let wave_strength = wave * envelope * strength;
-
-                    // Radial direction (outward)
+                    // Radial outward direction
                     let dir_x = dx / dist;
                     let dir_y = dy_ / dist;
 
-                    // Apply wave force in radial direction
-                    self.u[id] += dir_x * wave_strength;
-                    self.v[id] += dir_y * wave_strength;
+                    // Apply outward force
+                    let force = ripple.strength * ring_strength;
+                    self.u[id] += dir_x * force;
+                    self.v[id] += dir_y * force;
 
-                    // Add dye in rings
-                    let dye_amount = if wave > 0.3 { dye * envelope } else { 0.0 };
-                    self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
+                    // Add dye at the wave front
+                    self.dye[id] = (self.dye[id] + ripple.dye * ring_strength).min(1.0);
                 }
             }
         }
@@ -230,6 +280,9 @@ impl FluidSim {
         let dt = self.dt;
         let nx = self.nx;
         let ny = self.ny;
+
+        // Update animated ripples before physics step
+        self.update_ripples();
 
         // Single step - sub-stepping was causing over-smoothing
         let sub_steps = 1usize;
