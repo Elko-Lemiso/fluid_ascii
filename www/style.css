@@ -23,7 +23,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 9px/1.1 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
+  font: 9px/0.9 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
     Consolas, "Liberation Mono", "Courier New", monospace;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -102,6 +102,7 @@ body {
   background: transparent;
   color: white;
   text-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+  line-height: 0.9;
   /* Performance hint for text rendering */
   contain: paint;
 }
