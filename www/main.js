@@ -238,15 +238,18 @@ function applyAudioToFluid() {
   audioPhase += 0.01; // Slow global phase
 
   // On beat: create sharp upward DRAG STROKES like mouse dragging
+  // Reduce strokes on mobile for performance
+  const isMobile = window.innerWidth < 768;
+
   if (audio.isBeat) {
-    const numStrokes = 5 + Math.floor(Math.random() * 3); // 5-8 strokes across width
+    const numStrokes = isMobile ? 3 : (5 + Math.floor(Math.random() * 3)); // 3 on mobile, 5-8 on desktop
 
     for (let i = 0; i < numStrokes; i++) {
       const xBase = i / (numStrokes - 1); // Evenly across width
       const xJitter = (Math.random() - 0.5) * 0.03;
 
       // Create a dragging stroke by injecting along a path from bottom to top
-      const strokeLength = 8; // Number of points in the stroke
+      const strokeLength = isMobile ? 5 : 8; // Fewer points on mobile
       const strokeHeight = 0.15; // How far up the stroke goes
 
       for (let s = 0; s < strokeLength; s++) {
@@ -287,7 +290,7 @@ function applyAudioToFluid() {
   const overallEnergy = audio.bands.reduce((a, b) => a + b, 0) / audio.bands.length;
 
   if (overallEnergy > 0.08 * sensitivity) {
-    const numWaves = 15; // Points across the full width
+    const numWaves = isMobile ? 8 : 15; // Fewer waves on mobile
 
     for (let i = 0; i < numWaves; i++) {
       // Position across full width
