@@ -140,7 +140,10 @@ const inject = (e) => {
   }
 
   state.lastPos = { x, y };
-  state.sim.inject(x, y, fx, fy, dye * 0.75, radius);
+
+  // Inject with current color
+  const color = colors[state.colorIndex];
+  state.sim.inject_colored(x, y, fx, fy, dye * 0.75, radius, color.r, color.g, color.b);
 };
 
 const handlePointerDown = (e) => {
@@ -199,20 +202,41 @@ const addListeners = () => {
 const animate = () => {
   state.sim.step();
 
-  const gamma = parseFloat(document.getElementById("gamma")?.value || config.gamma);
-  const contrast = parseFloat(document.getElementById("contrast")?.value || config.contrast);
+  // Render using RGB data to create colored ASCII
+  const width = state.sim.width();
+  const height = state.sim.height();
+  const size = width * height;
 
-  el.ascii.textContent = state.renderer.render_auto(
-    state.sim.dye_ptr(),
-    state.sim.width(),
-    state.sim.height(),
-    gamma,
-    contrast
-  );
+  const dyeArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_ptr(), size);
+  const rArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_r_ptr(), size);
+  const gArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_g_ptr(), size);
+  const bArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_b_ptr(), size);
 
-  // Apply current color
-  const color = colors[state.colorIndex];
-  el.ascii.style.color = `rgb(${color.r * 255}, ${color.g * 255}, ${color.b * 255})`;
+  // Build colored HTML string
+  let html = '';
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const density = dyeArray[i];
+      const r = Math.floor(rArray[i] * 255);
+      const g = Math.floor(gArray[i] * 255);
+      const b = Math.floor(bArray[i] * 255);
+
+      // Map density to ASCII character
+      const char = density > 0.01
+        ? String.fromCharCode(33 + Math.floor(density * 93))
+        : ' ';
+
+      if (density > 0.01) {
+        html += `<span style="color:rgb(${r},${g},${b})">${char}</span>`;
+      } else {
+        html += char;
+      }
+    }
+    if (y < height - 1) html += '\n';
+  }
+
+  el.ascii.innerHTML = html;
 
   requestAnimationFrame(animate);
 };

@@ -37,6 +37,14 @@ pub struct FluidSim {
     dye: Vec<f32>,
     dye0: Vec<f32>,
 
+    // RGB color channels
+    dye_r: Vec<f32>,
+    dye_g: Vec<f32>,
+    dye_b: Vec<f32>,
+    dye_r0: Vec<f32>,
+    dye_g0: Vec<f32>,
+    dye_b0: Vec<f32>,
+
     activity: f32,
 
     obstacle: Vec<u8>,
@@ -62,6 +70,12 @@ impl FluidSim {
             div: vec![0.0; n],
             dye: vec![0.0; n],
             dye0: vec![0.0; n],
+            dye_r: vec![0.0; n],
+            dye_g: vec![0.0; n],
+            dye_b: vec![0.0; n],
+            dye_r0: vec![0.0; n],
+            dye_g0: vec![0.0; n],
+            dye_b0: vec![0.0; n],
             activity: 0.0,
             obstacle: vec![0; n],
         }
@@ -79,6 +93,12 @@ impl FluidSim {
         self.div.resize(n, 0.0);
         self.dye.resize(n, 0.0);
         self.dye0.resize(n, 0.0);
+        self.dye_r.resize(n, 0.0);
+        self.dye_g.resize(n, 0.0);
+        self.dye_b.resize(n, 0.0);
+        self.dye_r0.resize(n, 0.0);
+        self.dye_g0.resize(n, 0.0);
+        self.dye_b0.resize(n, 0.0);
         self.obstacle.resize(n, 0);
     }
 
@@ -96,25 +116,33 @@ impl FluidSim {
         self.vorticity = vorticity.max(0.0);
     }
 
-    pub fn inject(&mut self, x: f32, y: f32, fx: f32, fy: f32, dye: f32, radius: f32) {
+    pub fn inject_colored(&mut self, x: f32, y: f32, fx: f32, fy: f32, dye: f32, radius: f32, r: f32, g: f32, b: f32) {
         let cx = (x * self.nx as f32) as isize;
         let cy = (y * self.ny as f32) as isize;
-        let r = (radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
-        let sigma = (r as f32).max(1.0) * 0.5;
+        let rad = (radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
+        let sigma = (rad as f32).max(1.0) * 0.5;
         let inv_two_sigma2 = 1.0 / (2.0 * sigma * sigma);
-        for j in -r..=r {
-            for i in -r..=r {
+        for j in -rad..=rad {
+            for i in -rad..=rad {
                 let dx = i as f32;
                 let dy_ = j as f32;
-                if dx * dx + dy_ * dy_ <= (r as f32) * (r as f32) {
+                if dx * dx + dy_ * dy_ <= (rad as f32) * (rad as f32) {
                     let id = self.idx(cx + i, cy + j);
                     let w = (- (dx*dx + dy_*dy_) * inv_two_sigma2).exp();
                     self.u[id] += fx * w;
                     self.v[id] += fy * w;
-                    self.dye[id] = (self.dye[id] + dye * w).min(1.0);
+                    let dye_amount = dye * w;
+                    self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
+                    self.dye_r[id] = (self.dye_r[id] + r * dye_amount).min(1.0);
+                    self.dye_g[id] = (self.dye_g[id] + g * dye_amount).min(1.0);
+                    self.dye_b[id] = (self.dye_b[id] + b * dye_amount).min(1.0);
                 }
             }
         }
+    }
+
+    pub fn inject(&mut self, x: f32, y: f32, fx: f32, fy: f32, dye: f32, radius: f32) {
+        self.inject_colored(x, y, fx, fy, dye, radius, 1.0, 1.0, 1.0);
     }
 
     pub fn inject_swirl(&mut self, x: f32, y: f32, strength: f32, radius: f32, dye: f32) {
@@ -215,10 +243,29 @@ impl FluidSim {
             linear_solve_grid(nx, ny, &mut self.dye, &self.dye0, self.diffusion, sub_dt);
             self.dye0.copy_from_slice(&self.dye);
             advect_grid(nx, ny, &mut self.dye, &self.dye0, &self.u, &self.v, sub_dt);
+
+            // --- RGB channels: diffuse -> advect ---
+            self.dye_r0.copy_from_slice(&self.dye_r);
+            linear_solve_grid(nx, ny, &mut self.dye_r, &self.dye_r0, self.diffusion, sub_dt);
+            self.dye_r0.copy_from_slice(&self.dye_r);
+            advect_grid(nx, ny, &mut self.dye_r, &self.dye_r0, &self.u, &self.v, sub_dt);
+
+            self.dye_g0.copy_from_slice(&self.dye_g);
+            linear_solve_grid(nx, ny, &mut self.dye_g, &self.dye_g0, self.diffusion, sub_dt);
+            self.dye_g0.copy_from_slice(&self.dye_g);
+            advect_grid(nx, ny, &mut self.dye_g, &self.dye_g0, &self.u, &self.v, sub_dt);
+
+            self.dye_b0.copy_from_slice(&self.dye_b);
+            linear_solve_grid(nx, ny, &mut self.dye_b, &self.dye_b0, self.diffusion, sub_dt);
+            self.dye_b0.copy_from_slice(&self.dye_b);
+            advect_grid(nx, ny, &mut self.dye_b, &self.dye_b0, &self.u, &self.v, sub_dt);
         }
 
         // Clamp dye to [0,1] and enforce boundaries
         for d in &mut self.dye { *d = clamp(*d, 0.0, 1.0); }
+        for d in &mut self.dye_r { *d = clamp(*d, 0.0, 1.0); }
+        for d in &mut self.dye_g { *d = clamp(*d, 0.0, 1.0); }
+        for d in &mut self.dye_b { *d = clamp(*d, 0.0, 1.0); }
         self.apply_boundaries();
 
         // Update global activity as EMA of mean speed to reflect interaction energy
@@ -363,6 +410,9 @@ impl FluidSim {
     }
 
     pub fn dye_ptr(&self) -> *const f32 { self.dye.as_ptr() }
+    pub fn dye_r_ptr(&self) -> *const f32 { self.dye_r.as_ptr() }
+    pub fn dye_g_ptr(&self) -> *const f32 { self.dye_g.as_ptr() }
+    pub fn dye_b_ptr(&self) -> *const f32 { self.dye_b.as_ptr() }
     pub fn velocity_ptr(&self) -> *const f32 { self.u.as_ptr() }
     pub fn width(&self) -> usize { self.nx }
     pub fn height(&self) -> usize { self.ny }
