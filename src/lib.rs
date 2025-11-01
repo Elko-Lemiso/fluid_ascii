@@ -161,7 +161,7 @@ impl FluidSim {
             strength,
             dye,
             age: 0.0,
-            max_age: 1.0, // 1 second duration
+            max_age: 1.5, // 1.5 seconds - longer, smoother expansion
         });
     }
 
@@ -192,42 +192,56 @@ impl FluidSim {
         let cx = (ripple.x * self.nx as f32) as isize;
         let cy = (ripple.y * self.ny as f32) as isize;
 
-        // Ripple expands outward - current radius increases with age
+        // Ripple expands outward smoothly
         let progress = ripple.age / ripple.max_age; // 0 to 1
-        let current_radius = ripple.radius * progress * 4.0; // Expand to 4x original size
-        let ring_thickness = ripple.radius * 0.15; // Thinner wave front for subtlety
+
+        // Smooth ease-out for natural expansion
+        let eased_progress = 1.0 - (1.0 - progress).powf(2.0);
+        let current_radius = ripple.radius * eased_progress * 5.0; // Expand to 5x
 
         let r_cells = (current_radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
-        let thickness_cells = (ring_thickness * (self.nx.min(self.ny) as f32)).max(2.0) as isize;
+        let max_r = (ripple.radius * 5.0 * (self.nx.min(self.ny) as f32)) as isize;
 
-        for j in -r_cells..=r_cells {
-            for i in -r_cells..=r_cells {
+        for j in -max_r..=max_r {
+            for i in -max_r..=max_r {
                 let dx = i as f32;
                 let dy_ = j as f32;
                 let dist = (dx * dx + dy_ * dy_).sqrt();
 
-                // Only apply force in a thin ring at the current radius
-                let dist_from_ring = (dist - r_cells as f32).abs();
+                if dist < 0.1 { continue; }
 
-                if dist > 0.1 && dist_from_ring < thickness_cells as f32 {
+                let normalized_dist = dist / r_cells as f32;
+
+                // Create multiple concentric waves with sine function
+                let wave_count = 3.0; // 3 visible waves
+                let wave_pattern = ((normalized_dist - 1.0) * wave_count * std::f32::consts::PI * 2.0).sin();
+
+                // Only show waves near the expanding front
+                let proximity_to_front = 1.0 - (normalized_dist - 1.0).abs().min(1.0);
+
+                if proximity_to_front > 0.0 && normalized_dist > 0.3 {
                     let id = self.idx(cx + i, cy + j);
 
-                    // Strength fades quickly as ripple expands
-                    let fade = (1.0 - progress).powf(2.0); // Quadratic fade for faster falloff
-                    let ring_strength = (1.0 - dist_from_ring / thickness_cells as f32) * fade;
+                    // Smooth fade over lifetime
+                    let lifetime_fade = (1.0 - progress).powf(1.5);
 
-                    // Radial outward direction
-                    let dir_x = dx / dist;
-                    let dir_y = dy_ / dist;
+                    // Combine wave pattern with proximity for nice rings
+                    let wave_strength = (wave_pattern * 0.5 + 0.5) * proximity_to_front * lifetime_fade;
 
-                    // Apply gentle outward force
-                    let force = ripple.strength * ring_strength * 0.3; // Much weaker force
-                    self.u[id] += dir_x * force;
-                    self.v[id] += dir_y * force;
+                    if wave_strength > 0.1 {
+                        // Radial outward direction
+                        let dir_x = dx / dist;
+                        let dir_y = dy_ / dist;
 
-                    // Add minimal dye - just outline the ring
-                    let dye_amount = ripple.dye * ring_strength * 0.2; // Much less dye
-                    self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
+                        // Smooth outward push
+                        let force = ripple.strength * wave_strength * 0.6;
+                        self.u[id] += dir_x * force;
+                        self.v[id] += dir_y * force;
+
+                        // Beautiful visible dye in the waves
+                        let dye_amount = ripple.dye * wave_strength * 0.5;
+                        self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
+                    }
                 }
             }
         }
