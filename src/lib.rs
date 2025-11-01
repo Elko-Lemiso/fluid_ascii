@@ -546,6 +546,7 @@ impl AsciiRenderer {
             "braille" => "⠀⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿⡀⡁⡂⡃⡄⡅⡆⡇⡈⡉⡊⡋⡌⡍⡎⡏",
             "blocks" => " ░▒▓█",
             "dots" => " .·:∴∷•●◉⬤",
+            "spooky" => "⬛🟫🟤🟠🔴🟥💀☠️👻🩸🔥💥⚡👁️🕷️🕸️🦇",
             _ => "⚪🟣🟢🟡🟠🔴🟥🟦🟧🟨🟩🟪🟫⬛⬜", // default to color squares
         };
         self.ramp = ramp_str.chars().collect();

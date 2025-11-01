@@ -77,7 +77,8 @@ function charSize(mode = "color_squares") {
     "emoji_full": "🌊",
     "braille": "⠿",
     "blocks": "█",
-    "dots": "●"
+    "dots": "●",
+    "spooky": "💀"
   }[mode] || "🟦";
 
   measureEl.textContent = testChar;
