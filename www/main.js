@@ -274,13 +274,13 @@ function applyAudioToFluid() {
     const amp2 = audio.bands[Math.min(bandIndex + 1, audio.bands.length - 1)] || 0;
     const amplitude = amp1 * (1 - bandFrac) + amp2 * bandFrac;
 
-    if (amplitude < 0.15 * sensitivity) continue;
+    if (amplitude < 0.08 * sensitivity) continue; // Lower threshold so right side shows
 
     // Oscillate position with beat phase for dancing effect
     const xOffset = Math.sin(beatPhase * Math.PI * 2 + i * 0.5) * 0.02;
     const x = Math.max(0, Math.min(1, xBase + xOffset)); // Clamp to 0-1
 
-    const y = 0.94;
+    const y = 0.94; // Bottom of screen
 
     // Modulate force with beat phase for pulsing effect
     const beatModulation = 0.7 + 0.3 * Math.sin(beatPhase * Math.PI * 2);
@@ -288,6 +288,11 @@ function applyAudioToFluid() {
 
     // Gentle sway
     const sway = Math.sin(audioPhase * 2 + i * 0.3) * force * 0.04;
+
+    // Debug logging every 60 frames
+    if (frameCount % 60 === 0 && i === 0) {
+      console.log(`Audio injection: x range 0→1, first x=${x.toFixed(3)}, last will be ~1.0`);
+    }
 
     sim.inject(
       x,
