@@ -194,11 +194,11 @@ impl FluidSim {
 
         // Ripple expands outward - current radius increases with age
         let progress = ripple.age / ripple.max_age; // 0 to 1
-        let current_radius = ripple.radius * progress * 3.0; // Expand to 3x original size
-        let ring_thickness = ripple.radius * 0.3; // Width of the wave front
+        let current_radius = ripple.radius * progress * 4.0; // Expand to 4x original size
+        let ring_thickness = ripple.radius * 0.15; // Thinner wave front for subtlety
 
         let r_cells = (current_radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
-        let thickness_cells = (ring_thickness * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
+        let thickness_cells = (ring_thickness * (self.nx.min(self.ny) as f32)).max(2.0) as isize;
 
         for j in -r_cells..=r_cells {
             for i in -r_cells..=r_cells {
@@ -206,27 +206,28 @@ impl FluidSim {
                 let dy_ = j as f32;
                 let dist = (dx * dx + dy_ * dy_).sqrt();
 
-                // Only apply force in a ring at the current radius
+                // Only apply force in a thin ring at the current radius
                 let dist_from_ring = (dist - r_cells as f32).abs();
 
                 if dist > 0.1 && dist_from_ring < thickness_cells as f32 {
                     let id = self.idx(cx + i, cy + j);
 
-                    // Strength fades as ripple expands
-                    let fade = 1.0 - progress;
+                    // Strength fades quickly as ripple expands
+                    let fade = (1.0 - progress).powf(2.0); // Quadratic fade for faster falloff
                     let ring_strength = (1.0 - dist_from_ring / thickness_cells as f32) * fade;
 
                     // Radial outward direction
                     let dir_x = dx / dist;
                     let dir_y = dy_ / dist;
 
-                    // Apply outward force
-                    let force = ripple.strength * ring_strength;
+                    // Apply gentle outward force
+                    let force = ripple.strength * ring_strength * 0.3; // Much weaker force
                     self.u[id] += dir_x * force;
                     self.v[id] += dir_y * force;
 
-                    // Add dye at the wave front
-                    self.dye[id] = (self.dye[id] + ripple.dye * ring_strength).min(1.0);
+                    // Add minimal dye - just outline the ring
+                    let dye_amount = ripple.dye * ring_strength * 0.2; // Much less dye
+                    self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
                 }
             }
         }
