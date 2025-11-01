@@ -236,22 +236,38 @@ function applyAudioToFluid() {
 
   audioPhase += 0.01; // Slow global phase
 
-  // On beat: create emphasis with gentle pulse from bottom across FULL WIDTH
+  // On beat: create SHARP upward jabs across the width that really impact the fluid
   if (audio.isBeat) {
-    const numPulses = 4 + Math.floor(Math.random() * 4);
+    const numJabs = 6 + Math.floor(Math.random() * 4); // 6-10 jabs across width
 
-    for (let i = 0; i < numPulses; i++) {
-      const x = (i / numPulses) + (Math.random() * (1 / numPulses));
-      const y = 0.95;
+    for (let i = 0; i < numJabs; i++) {
+      const xPos = i / (numJabs - 1); // Evenly across width
+      const xJitter = (Math.random() - 0.5) * 0.04; // Small random offset
+      const x = Math.max(0, Math.min(1, xPos + xJitter));
 
-      sim.inject(
-        x,
-        y,
-        (Math.random() - 0.5) * force * 0.08,
-        -audio.bassEnergy * force * sensitivity * 0.6,
-        dye * audio.bassEnergy * 0.15,
-        radius * 1.0
-      );
+      // Create multiple injection points vertically for a "stroke" effect
+      const strokePoints = 3;
+      for (let s = 0; s < strokePoints; s++) {
+        const y = 0.96 - (s * 0.02); // Start from very bottom, stroke upward
+
+        // Sharp upward jab - much stronger than continuous flow
+        const jabForce = audio.bassEnergy * force * sensitivity * 1.2;
+
+        // Add some horizontal spread for visual impact
+        const spreadX = (Math.random() - 0.5) * force * 0.15;
+
+        // Fade force slightly as we go up the stroke
+        const strokeFade = 1.0 - (s * 0.2);
+
+        sim.inject(
+          x,
+          y,
+          spreadX,
+          -jabForce * strokeFade, // Sharp upward force
+          dye * audio.bassEnergy * 0.25 * strokeFade, // More dye for visibility
+          radius * 1.2 // Larger radius for impact
+        );
+      }
     }
   }
 
