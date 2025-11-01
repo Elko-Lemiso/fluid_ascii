@@ -161,7 +161,7 @@ impl FluidSim {
             strength,
             dye,
             age: 0.0,
-            max_age: 1.5, // 1.5 seconds - longer, smoother expansion
+            max_age: 1.2, // 1.2 seconds - elegant expansion
         });
     }
 
@@ -212,34 +212,34 @@ impl FluidSim {
 
                 let normalized_dist = dist / r_cells as f32;
 
-                // Create multiple concentric waves with sine function
-                let wave_count = 3.0; // 3 visible waves
+                // Create subtle concentric waves with sine function
+                let wave_count = 2.5; // Slightly fewer waves
                 let wave_pattern = ((normalized_dist - 1.0) * wave_count * std::f32::consts::PI * 2.0).sin();
 
-                // Only show waves near the expanding front
-                let proximity_to_front = 1.0 - (normalized_dist - 1.0).abs().min(1.0);
+                // Only show waves near the expanding front (tighter window)
+                let proximity_to_front = (1.0 - (normalized_dist - 1.0).abs() * 2.0).max(0.0);
 
-                if proximity_to_front > 0.0 && normalized_dist > 0.3 {
+                if proximity_to_front > 0.0 && normalized_dist > 0.4 {
                     let id = self.idx(cx + i, cy + j);
 
-                    // Smooth fade over lifetime
-                    let lifetime_fade = (1.0 - progress).powf(1.5);
+                    // Faster fade over lifetime
+                    let lifetime_fade = (1.0 - progress).powf(2.0);
 
-                    // Combine wave pattern with proximity for nice rings
+                    // Combine wave pattern with proximity for elegant rings
                     let wave_strength = (wave_pattern * 0.5 + 0.5) * proximity_to_front * lifetime_fade;
 
-                    if wave_strength > 0.1 {
+                    if wave_strength > 0.15 {
                         // Radial outward direction
                         let dir_x = dx / dist;
                         let dir_y = dy_ / dist;
 
-                        // Smooth outward push
-                        let force = ripple.strength * wave_strength * 0.6;
+                        // Gentler outward push
+                        let force = ripple.strength * wave_strength * 0.4;
                         self.u[id] += dir_x * force;
                         self.v[id] += dir_y * force;
 
-                        // Beautiful visible dye in the waves
-                        let dye_amount = ripple.dye * wave_strength * 0.5;
+                        // Elegant visible dye - not too much
+                        let dye_amount = ripple.dye * wave_strength * 0.35;
                         self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
                     }
                 }

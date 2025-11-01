@@ -151,8 +151,8 @@ function onUp(e) {
     const radius = parseFloat(controls.radius.value);
     const dye = parseFloat(controls.dye.value);
 
-    // Create ripple effect - beautiful expanding waves
-    sim.inject_ripple(x, y, 25, radius * 2.0, dye * 0.8);
+    // Create ripple effect - elegant expanding waves
+    sim.inject_ripple(x, y, 20, radius * 1.8, dye * 0.65);
   }
 
   injecting = false;
