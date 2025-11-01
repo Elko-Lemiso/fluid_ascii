@@ -161,7 +161,7 @@ impl FluidSim {
             strength,
             dye,
             age: 0.0,
-            max_age: 1.2, // 1.2 seconds - elegant expansion
+            max_age: 1.5, // 1.5 seconds - slow, gentle expansion
         });
     }
 
@@ -197,10 +197,10 @@ impl FluidSim {
 
         // Smooth ease-out for natural expansion
         let eased_progress = 1.0 - (1.0 - progress).powf(2.0);
-        let current_radius = ripple.radius * eased_progress * 5.0; // Expand to 5x
+        let current_radius = ripple.radius * eased_progress * 4.0; // Expand to 4x
 
         let r_cells = (current_radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
-        let max_r = (ripple.radius * 5.0 * (self.nx.min(self.ny) as f32)) as isize;
+        let max_r = (ripple.radius * 4.0 * (self.nx.min(self.ny) as f32)) as isize;
 
         for j in -max_r..=max_r {
             for i in -max_r..=max_r {
@@ -212,36 +212,42 @@ impl FluidSim {
 
                 let normalized_dist = dist / r_cells as f32;
 
-                // Create subtle concentric waves with sine function
-                let wave_count = 2.5; // Slightly fewer waves
-                let wave_pattern = ((normalized_dist - 1.0) * wave_count * std::f32::consts::PI * 2.0).sin();
+                // Create gentle wave with single peak at the expanding front
+                let wave_width = 0.3; // Width of the wave front
+                let dist_from_front = (normalized_dist - 1.0).abs();
 
-                // Only show waves near the expanding front (tighter window)
-                let proximity_to_front = (1.0 - (normalized_dist - 1.0).abs() * 2.0).max(0.0);
+                // Gaussian-like wave shape for smooth, natural ripple
+                let wave_shape = (-dist_from_front * dist_from_front / (wave_width * wave_width)).exp();
 
-                if proximity_to_front > 0.0 && normalized_dist > 0.4 {
+                if wave_shape > 0.01 && normalized_dist > 0.3 {
                     let id = self.idx(cx + i, cy + j);
 
-                    // Faster fade over lifetime
-                    let lifetime_fade = (1.0 - progress).powf(2.0);
+                    // Very gentle fade over lifetime
+                    let lifetime_fade = (1.0 - progress).powf(1.2);
 
-                    // Combine wave pattern with proximity for elegant rings
-                    let wave_strength = (wave_pattern * 0.5 + 0.5) * proximity_to_front * lifetime_fade;
+                    // Overall wave strength
+                    let wave_strength = wave_shape * lifetime_fade;
 
-                    if wave_strength > 0.15 {
-                        // Radial outward direction
-                        let dir_x = dx / dist;
-                        let dir_y = dy_ / dist;
+                    // Get existing velocity at this point
+                    let existing_vel_x = self.u[id];
+                    let existing_vel_y = self.v[id];
+                    let existing_speed = (existing_vel_x * existing_vel_x + existing_vel_y * existing_vel_y).sqrt();
 
-                        // Gentler outward push
-                        let force = ripple.strength * wave_strength * 0.4;
-                        self.u[id] += dir_x * force;
-                        self.v[id] += dir_y * force;
+                    // Radial outward direction
+                    let dir_x = dx / dist;
+                    let dir_y = dy_ / dist;
 
-                        // Elegant visible dye - not too much
-                        let dye_amount = ripple.dye * wave_strength * 0.35;
-                        self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
-                    }
+                    // Adaptive force: weaker where fluid is already moving
+                    let adaptive_strength = (1.0 - (existing_speed / 10.0).min(0.8));
+                    let force = ripple.strength * wave_strength * 0.25 * adaptive_strength;
+
+                    // Add to existing velocity instead of replacing
+                    self.u[id] += dir_x * force;
+                    self.v[id] += dir_y * force;
+
+                    // Gentle dye addition that blends with existing
+                    let dye_amount = ripple.dye * wave_strength * 0.2;
+                    self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
                 }
             }
         }
