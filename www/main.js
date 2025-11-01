@@ -13,6 +13,7 @@ const controls = {
   radius: document.getElementById("radius"),
   gamma: document.getElementById("gamma"),
   contrast: document.getElementById("contrast"),
+  sensitivity: document.getElementById("sensitivity"),
   mode: document.getElementById("mode"),
   dt_val: document.getElementById("dt_val"),
   visc_val: document.getElementById("visc_val"),
@@ -23,9 +24,12 @@ const controls = {
   rad_val: document.getElementById("rad_val"),
   gamma_val: document.getElementById("gamma_val"),
   contrast_val: document.getElementById("contrast_val"),
+  sensitivity_val: document.getElementById("sensitivity_val"),
 };
 const startBtn = document.querySelector('[data-action="start"], #startBtn');
 const controlsBtn = document.querySelector('[data-action="controls"], #controlsBtn');
+const audioToggleBtn = document.getElementById("audioToggle");
+const audioStatusEl = document.getElementById("audio_status");
 const overlayEl = document.querySelector(".overlay");
 
 let sim, renderer;
@@ -38,6 +42,14 @@ let velAvgX = 0, velAvgY = 0; // pointer velocity smoothing
 let injecting = false;
 let theta = 0; // unused now (no idle swirl)
 let interactive = false; // landing page background until user starts
+
+// Audio reactivity
+let audioContext = null;
+let analyser = null;
+let dataArray = null;
+let audioEnabled = false;
+let audioSensitivity = 1.0;
+let lastBeatTime = 0;
 
 // Color palette for manual mode
 const PALETTE = ["#7dd3fc", "#9be7ff", "#a7f3d0", "#86efac", "#c7d2fe", "#a5b4fc"];
@@ -80,6 +92,7 @@ function updateParams() {
   const vort = parseFloat(controls.vort.value);
   const gamma = parseFloat(controls.gamma.value || '1.1');
   const contrast = parseFloat(controls.contrast.value || '1.2');
+  audioSensitivity = parseFloat(controls.sensitivity.value);
   sim.set_params(dt, visc, diff, vort);
   controls.dt_val.textContent = dt.toFixed(3);
   controls.visc_val.textContent = visc.toFixed(4);
@@ -90,10 +103,102 @@ function updateParams() {
   controls.rad_val.textContent = parseFloat(controls.radius.value).toFixed(3);
   controls.gamma_val.textContent = gamma.toFixed(2);
   controls.contrast_val.textContent = contrast.toFixed(2);
+  controls.sensitivity_val.textContent = audioSensitivity.toFixed(1);
 }
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+// Audio reactivity functions
+async function setupAudio() {
+  try {
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 256;
+    const bufferLength = analyser.frequencyBinCount;
+    dataArray = new Uint8Array(bufferLength);
+
+    // Request microphone access (will capture system audio on some systems)
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    const source = audioContext.createMediaStreamSource(stream);
+    source.connect(analyser);
+
+    audioEnabled = true;
+    console.log('Audio reactivity enabled');
+    return true;
+  } catch (err) {
+    console.error('Failed to setup audio:', err);
+    alert('Could not access audio. Please allow microphone access for audio reactivity.');
+    return false;
+  }
+}
+
+function getAudioData() {
+  if (!audioEnabled || !analyser || !dataArray) return null;
+
+  analyser.getByteFrequencyData(dataArray);
+
+  // Split into frequency bands
+  const bass = dataArray.slice(0, 8);
+  const mid = dataArray.slice(8, 32);
+  const treble = dataArray.slice(32, 64);
+
+  // Calculate average amplitude for each band
+  const bassAvg = bass.reduce((a, b) => a + b, 0) / bass.length / 255;
+  const midAvg = mid.reduce((a, b) => a + b, 0) / mid.length / 255;
+  const trebleAvg = treble.reduce((a, b) => a + b, 0) / treble.length / 255;
+  const overall = dataArray.reduce((a, b) => a + b, 0) / dataArray.length / 255;
+
+  return { bass: bassAvg, mid: midAvg, treble: trebleAvg, overall };
+}
+
+function applyAudioToFluid() {
+  const audio = getAudioData();
+  if (!audio) return;
+
+  const now = Date.now();
+  const sensitivity = audioSensitivity;
+
+  // Bass hits create ripples from edges
+  if (audio.bass > 0.4 * sensitivity && now - lastBeatTime > 300) {
+    lastBeatTime = now;
+    const radius = parseFloat(controls.radius.value);
+    const dye = parseFloat(controls.dye.value);
+
+    // Create ripples at multiple points for bass
+    const points = [
+      { x: 0.2, y: 0.5 },
+      { x: 0.8, y: 0.5 },
+      { x: 0.5, y: 0.2 },
+      { x: 0.5, y: 0.8 }
+    ];
+
+    const point = points[Math.floor(Math.random() * points.length)];
+    sim.inject_ripple(point.x, point.y, 15 * audio.bass, radius * 2, dye * audio.bass * 0.8);
+  }
+
+  // Mid frequencies create gentle swirls
+  if (audio.mid > 0.3 * sensitivity) {
+    const x = 0.3 + Math.random() * 0.4;
+    const y = 0.3 + Math.random() * 0.4;
+    const angle = Math.random() * Math.PI * 2;
+    const force = audio.mid * 20 * sensitivity;
+    const radius = parseFloat(controls.radius.value);
+    const dye = parseFloat(controls.dye.value);
+
+    sim.inject(x, y, Math.cos(angle) * force, Math.sin(angle) * force, dye * audio.mid * 0.5, radius * 0.5);
+  }
+
+  // Treble creates small sparkles
+  if (audio.treble > 0.5 * sensitivity && Math.random() > 0.7) {
+    const x = Math.random();
+    const y = Math.random();
+    const radius = parseFloat(controls.radius.value);
+    const dye = parseFloat(controls.dye.value);
+
+    sim.inject(x, y, 0, 0, dye * audio.treble * 0.6, radius * 0.3);
+  }
 }
 
 function onPointer(e, intensity = 1) {
@@ -167,9 +272,32 @@ function addListeners() {
     if (interactive) asciiEl.focus();
     hasLast = false;
   });
-  ["dt", "visc", "diff", "vort", "force", "dye", "radius", "gamma", "contrast"].forEach((id) => {
+  ["dt", "visc", "diff", "vort", "force", "dye", "radius", "gamma", "contrast", "sensitivity"].forEach((id) => {
     controls[id].addEventListener("input", updateParams, { passive: true });
   });
+
+  // Audio toggle button
+  if (audioToggleBtn) {
+    audioToggleBtn.addEventListener("click", async () => {
+      if (!audioEnabled) {
+        const success = await setupAudio();
+        if (success) {
+          audioToggleBtn.textContent = "Disable Audio";
+          audioStatusEl.textContent = "ON";
+          audioStatusEl.style.color = "var(--accent)";
+        }
+      } else {
+        audioEnabled = false;
+        if (audioContext) {
+          audioContext.close();
+          audioContext = null;
+        }
+        audioToggleBtn.textContent = "Enable Audio";
+        audioStatusEl.textContent = "OFF";
+        audioStatusEl.style.color = "";
+      }
+    });
+  }
 
   asciiEl.addEventListener("pointerdown", onDown);
   window.addEventListener("pointerup", onUp, { passive: true });
@@ -205,6 +333,11 @@ function addListeners() {
 
 let frameCount = 0;
 function renderLoop() {
+  // Apply audio reactivity if enabled
+  if (audioEnabled) {
+    applyAudioToFluid();
+  }
+
   sim.step();
   const gamma = parseFloat(controls.gamma.value || '0.9');
   const contrast = parseFloat(controls.contrast.value || '1.4');
