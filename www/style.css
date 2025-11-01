@@ -27,6 +27,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden; /* Prevent horizontal scroll */
 }
 .nav {
   position: sticky;
@@ -104,6 +105,9 @@ body {
   text-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
   line-height: 1.0;
   letter-spacing: 0px;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden; /* Prevent text overflow */
   /* Performance hint for text rendering */
   contain: paint;
 }
@@ -170,13 +174,31 @@ body {
   white-space: pre;
 }
 @media (max-width: 720px) {
-  #ascii { padding: 6px 8px; }
+  body { font-size: 11px; }
+  #ascii { padding: 4px 6px; font-size: 11px; }
   .ui {
-    left: 12px;
-    right: 12px;
+    left: 8px;
+    right: 8px;
     top: auto;
-    bottom: 12px;
+    bottom: 8px;
+    min-width: auto;
+    max-width: calc(100vw - 16px);
   }
-  .stage { width: 100vw; margin-bottom: 16px; }
-  .wall { min-height: 66vh; }
+  .ui .row {
+    grid-template-columns: auto 1fr;
+    gap: 6px;
+  }
+  .ui label { font-size: 11px; }
+  .stage { width: 100vw; margin-bottom: 8px; padding: 0; }
+  .wall { min-height: 70vh; padding: 4px 6px; }
+  .hero { padding: 0 12px; }
+  .page { padding: 12px 0; gap: 12px; }
+}
+
+/* Extra small screens */
+@media (max-width: 480px) {
+  #ascii { padding: 2px 4px; font-size: 10px; }
+  .wall { min-height: 75vh; padding: 2px 4px; }
+  .ui { font-size: 10px; }
+  .btn.small { padding: 5px 8px; font-size: 11px; }
 }

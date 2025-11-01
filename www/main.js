@@ -43,6 +43,7 @@ let velAvgX = 0, velAvgY = 0; // pointer velocity smoothing
 let injecting = false;
 let theta = 0; // unused now (no idle swirl)
 let interactive = false; // landing page background until user starts
+let currentMode = "color_squares"; // Track current rendering mode
 
 // Audio reactivity
 let audioContext = null;
@@ -62,14 +63,24 @@ function setAsciiGradient(activity) {
   // No gradient - removed
 }
 
-function charSize() {
-  measureEl.textContent = "M";
+function charSize(mode = "color_squares") {
+  // Use appropriate character for measurement based on mode
+  const testChar = {
+    "ascii": "M",
+    "color_squares": "🟦",
+    "emoji_full": "🌊",
+    "braille": "⠿",
+    "blocks": "█",
+    "dots": "●"
+  }[mode] || "🟦";
+
+  measureEl.textContent = testChar;
   const rect = measureEl.getBoundingClientRect();
   return { w: rect.width, h: rect.height };
 }
 
 function fitGrid() {
-  const { w, h } = charSize();
+  const { w, h } = charSize(currentMode);
   const rect = wallEl ? wallEl.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
   // account for computed paddings of wall and ascii
   const wallStyles = wallEl ? getComputedStyle(wallEl) : null;
@@ -78,14 +89,19 @@ function fitGrid() {
   const wallPadY = wallStyles ? parseFloat(wallStyles.paddingTop) + parseFloat(wallStyles.paddingBottom) : 0;
   const asciiPadX = parseFloat(asciiStyles.paddingLeft) + parseFloat(asciiStyles.paddingRight);
   const asciiPadY = parseFloat(asciiStyles.paddingTop) + parseFloat(asciiStyles.paddingBottom);
-  // ensure minimum content area by clamping to viewport-sized fallback
-  const availW = Math.max(rect.width, window.innerWidth * 0.8);
+
+  // Use actual viewport for full width
+  const availW = window.innerWidth;
   const availH = Math.max(rect.height, window.innerHeight * 0.7);
   const innerW = Math.max(0, availW - wallPadX - asciiPadX);
   const innerH = Math.max(0, availH - wallPadY - asciiPadY);
+
+  // Ensure we fill the full width
   cols = Math.max(8, Math.floor(innerW / w));
   rows = Math.max(8, Math.floor(innerH / h));
+
   if (sim) sim.resize(cols, rows);
+  console.log(`Grid resized: ${cols}x${rows} (char: ${w.toFixed(2)}x${h.toFixed(2)}px, mode: ${currentMode})`);
 }
 
 function updateParams() {
@@ -357,7 +373,12 @@ function addListeners() {
   if (renderModeSelect) {
     renderModeSelect.addEventListener("change", () => {
       const mode = renderModeSelect.value;
+      currentMode = mode;
       renderer.set_mode(mode);
+
+      // Re-measure and resize grid for new character size
+      fitGrid();
+
       console.log(`Switched to ${mode} mode`);
     });
   }
