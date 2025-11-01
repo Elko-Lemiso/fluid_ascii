@@ -42,7 +42,7 @@ body {
 .brand { font-weight: 600; letter-spacing: 0.6px; }
 .nav-cta { display: grid; grid-auto-flow: column; gap: 8px; }
 
-.page { display: grid; gap: 20px; padding: 18px; grid-template-columns: minmax(0, 1fr); }
+.page { display: grid; gap: 20px; padding: 18px 0; grid-template-columns: minmax(0, 1fr); }
 .hero {
   display: grid;
   gap: 8px;
@@ -75,19 +75,20 @@ body {
 .btn.primary { border-color: transparent; background: var(--accent); color: #091016; }
 .btn:hover { transform: translateY(-1px); box-shadow: var(--ring); }
 .btn:active { transform: translateY(0); box-shadow: none; }
-.stage { width: min(98vw, 1400px); margin: 0 auto 32px; }
+.stage { width: 100vw; margin: 0 auto 32px; padding: 0; }
 .wall {
   position: relative;
-  border-radius: 16px;
-  border: 1px solid var(--wall-border);
+  border-radius: 0;
+  border: none;
+  border-top: 1px solid var(--wall-border);
+  border-bottom: 1px solid var(--wall-border);
   background: #000;
-  box-shadow: var(--wall-shadow);
+  box-shadow: none;
   overflow: hidden;
   padding: 10px 12px;
   width: 100%;
-  min-width: clamp(840px, 90vw, 1280px);
   min-height: 82vh;
-  margin: 0 auto;
+  margin: 0;
 }
 #ascii {
   position: relative;
@@ -176,6 +177,6 @@ body {
     top: auto;
     bottom: 12px;
   }
-  .stage { width: 94vw; margin-bottom: 16px; }
+  .stage { width: 100vw; margin-bottom: 16px; }
   .wall { min-height: 66vh; }
 }
