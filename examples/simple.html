@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simple Fluid ASCII Example</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0b0b0c;
+      color: #e6e6e6;
+      font-family: monospace;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    #ascii {
+      white-space: pre;
+      line-height: 1.1;
+      font-size: 9px;
+      user-select: none;
+      cursor: crosshair;
+      color: transparent;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+  </style>
+</head>
+<body>
+  <pre id="ascii"></pre>
+
+  <script type="module">
+    // Import from the bundler build
+    import init, { FluidSim, AsciiRenderer } from '../pkg/wasm_fluid.js';
+
+    const asciiEl = document.getElementById('ascii');
+    let sim, renderer;
+    let mouseDown = false;
+    let lastX = 0, lastY = 0;
+
+    async function main() {
+      // Initialize WASM
+      await init();
+
+      // Create simulation and renderer
+      sim = new FluidSim(200, 100);
+      renderer = new AsciiRenderer();
+
+      // Set parameters (dt, viscosity, diffusion, vorticity)
+      sim.set_params(0.033, 0.01, 0.0001, 0);
+
+      // Start animation loop
+      animate();
+
+      // Mouse interaction
+      asciiEl.addEventListener('mousedown', (e) => {
+        mouseDown = true;
+        lastX = lastY = -1;
+      });
+
+      window.addEventListener('mouseup', () => {
+        mouseDown = false;
+      });
+
+      asciiEl.addEventListener('mousemove', (e) => {
+        if (!mouseDown) return;
+
+        const rect = asciiEl.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width;
+        const y = (e.clientY - rect.top) / rect.height;
+
+        if (lastX >= 0) {
+          const dx = x - lastX;
+          const dy = y - lastY;
+          const fx = dx * 1800;
+          const fy = dy * 1800;
+          sim.inject(x, y, fx, fy, 0.7, 0.05);
+        }
+
+        lastX = x;
+        lastY = y;
+      });
+    }
+
+    function animate() {
+      sim.step();
+      const ascii = renderer.render_auto(
+        sim.dye_ptr(),
+        sim.width(),
+        sim.height(),
+        0.9,
+        1.4
+      );
+      asciiEl.textContent = ascii;
+      requestAnimationFrame(animate);
+    }
+
+    main();
+  </script>
+</body>
+</html>
