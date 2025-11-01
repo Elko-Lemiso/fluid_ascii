@@ -54,6 +54,13 @@ let audioSensitivity = 1.0;
 let audioPhase = 0; // For creating smooth organic movements
 let smoothedBands = []; // Smoothed frequency bands for continuity
 
+// Beat detection
+let beatHistory = [];
+let lastBeatEnergy = 0;
+let estimatedBPM = 120;
+let lastBeatTime = 0;
+let beatPhase = 0;
+
 // Color palette for manual mode
 const PALETTE = ["#7dd3fc", "#9be7ff", "#a7f3d0", "#86efac", "#c7d2fe", "#a5b4fc"];
 const PALETTE_INJECTING = ["#86efac", "#a7f3d0", "#fde047", "#fde68a", "#fca5a5", "#fb923c"];
@@ -157,9 +164,8 @@ function getAudioData() {
 
   analyser.getByteFrequencyData(dataArray);
 
-  // Analyze frequency spectrum to detect pitches and tones
-  // Lower indices = bass/low frequencies, higher = treble/high frequencies
-  const numBands = 12; // Like musical octaves
+  // Analyze frequency spectrum
+  const numBands = 12;
   const bandSize = Math.floor(dataArray.length / numBands);
   const rawBands = [];
 
@@ -176,22 +182,42 @@ function getAudioData() {
     smoothedBands = [...rawBands];
   }
 
-  // Smooth bands with exponential moving average for continuity
-  const smoothingFactor = 0.3; // Lower = smoother, higher = more responsive
+  // Heavy smoothing for continuous flow
+  const smoothingFactor = 0.15; // Very smooth
   const bands = rawBands.map((raw, i) => {
     smoothedBands[i] = smoothedBands[i] * (1 - smoothingFactor) + raw * smoothingFactor;
     return smoothedBands[i];
   });
 
-  // Find peaks in frequency spectrum (dominant tones) with higher threshold
-  const peaks = [];
-  for (let i = 1; i < bands.length - 1; i++) {
-    if (bands[i] > bands[i-1] && bands[i] > bands[i+1] && bands[i] > 0.3) {
-      peaks.push({ frequency: i / numBands, amplitude: bands[i] });
+  // Detect beats using bass energy (not every peak!)
+  const bassEnergy = bands.slice(0, 3).reduce((a, b) => a + b, 0) / 3;
+  const now = Date.now();
+  let isBeat = false;
+
+  // Beat detection: bass energy spike above threshold
+  if (bassEnergy > 0.3 && bassEnergy > lastBeatEnergy * 1.3) {
+    const timeSinceLastBeat = now - lastBeatTime;
+
+    // Only count as beat if enough time passed (prevent false triggers)
+    if (timeSinceLastBeat > 200) { // Min 200ms between beats
+      isBeat = true;
+      lastBeatTime = now;
+
+      // Track beat intervals to estimate BPM
+      if (beatHistory.length > 0 && timeSinceLastBeat < 2000) {
+        beatHistory.push(timeSinceLastBeat);
+        if (beatHistory.length > 8) beatHistory.shift(); // Keep last 8 beats
+
+        // Calculate average interval to estimate BPM
+        const avgInterval = beatHistory.reduce((a, b) => a + b, 0) / beatHistory.length;
+        estimatedBPM = Math.round(60000 / avgInterval);
+      }
     }
   }
 
-  return { bands, peaks };
+  lastBeatEnergy = bassEnergy;
+
+  return { bands, bassEnergy, isBeat, bpm: estimatedBPM };
 }
 
 function applyAudioToFluid() {
@@ -203,91 +229,85 @@ function applyAudioToFluid() {
   const dye = parseFloat(controls.dye.value);
   const force = parseFloat(controls.force.value);
 
-  audioPhase += 0.015; // Slower phase for smoother motion
+  // Smooth continuous phase based on estimated BPM
+  const beatInterval = 60000 / audio.bpm; // ms per beat
+  const phaseDelta = (1000 / 60) / beatInterval; // Normalized to 60fps
+  beatPhase = (beatPhase + phaseDelta) % 1.0; // 0 to 1 per beat
 
-  // Only inject every few frames for smoother, less jarring effect
-  const shouldInjectBands = frameCount % 3 === 0;
-  const shouldInjectPeaks = frameCount % 2 === 0;
+  audioPhase += 0.01; // Slow global phase
 
-  // For each frequency band, create very gentle rising movements from bottom
-  if (shouldInjectBands) {
-    audio.bands.forEach((amplitude, bandIndex) => {
-      if (amplitude < 0.2 * sensitivity) return; // Higher threshold
+  // On beat: create emphasis with gentle pulse from bottom
+  if (audio.isBeat) {
+    const numPulses = 3 + Math.floor(Math.random() * 3);
 
-      // Map frequency band to horizontal position (like a piano keyboard)
-      const xPosition = (bandIndex / audio.bands.length) * 0.7 + 0.15;
+    for (let i = 0; i < numPulses; i++) {
+      const x = 0.2 + (i / numPulses) * 0.6;
+      const y = 0.95;
 
-      // Very subtle horizontal variation for organic feel
-      const xOffset = Math.sin(audioPhase * 1.5 + bandIndex) * 0.03;
-      const x = xPosition + xOffset;
-
-      // Always start from bottom
-      const y = 0.94;
-
-      // Gentle upward force - much less aggressive
-      const upwardForce = amplitude * force * sensitivity * 0.25;
-
-      // Very slight horizontal sway
-      const horizontalSway = Math.sin(audioPhase * 2 + bandIndex * 0.3) * force * 0.05;
-
-      // Inject gentle upward push with subtle horizontal drift
       sim.inject(
         x,
         y,
-        horizontalSway,
-        -upwardForce, // Negative Y = upward
-        dye * amplitude * 0.08, // Much less dye
-        radius * 0.5
+        (Math.random() - 0.5) * force * 0.08,
+        -audio.bassEnergy * force * sensitivity * 0.6,
+        dye * audio.bassEnergy * 0.15,
+        radius * 1.0
       );
-    });
+    }
   }
 
-  // For detected peaks (strong tones), create smooth rising streams
-  if (shouldInjectPeaks && audio.peaks.length > 0) {
-    audio.peaks.forEach((peak) => {
-      // Map peak frequency to horizontal position
-      const x = peak.frequency * 0.7 + 0.15;
+  // Continuous flow synchronized to beat phase (every frame, but smoothly)
+  // Create gentle rising waves that follow the music's rhythm
+  audio.bands.forEach((amplitude, bandIndex) => {
+    if (amplitude < 0.15 * sensitivity) return;
 
-      // Start from bottom
-      const y = 0.93;
+    // Map frequency to position
+    const xBase = (bandIndex / audio.bands.length) * 0.7 + 0.15;
 
-      // Smooth upward motion
-      const upwardForce = peak.amplitude * force * sensitivity * 0.4;
+    // Oscillate position with beat phase for dancing effect
+    const xOffset = Math.sin(beatPhase * Math.PI * 2 + bandIndex) * 0.04;
+    const x = xBase + xOffset;
 
-      // Gentle horizontal drift based on phase
-      const drift = Math.sin(audioPhase * 1.8 + peak.frequency * 8) * force * 0.08;
+    const y = 0.94;
 
-      // Create a gentle rising column
-      sim.inject(
-        x,
-        y,
-        drift,
-        -upwardForce,
-        dye * peak.amplitude * 0.12,
-        radius * 0.7
-      );
-    });
-  }
+    // Modulate force with beat phase for pulsing effect
+    const beatModulation = 0.7 + 0.3 * Math.sin(beatPhase * Math.PI * 2);
+    const upwardForce = amplitude * force * sensitivity * 0.2 * beatModulation;
 
-  // Very subtle background flow - only when there's significant energy
-  if (frameCount % 6 === 0) {
+    // Gentle sway
+    const sway = Math.sin(audioPhase * 2 + bandIndex * 0.4) * force * 0.04;
+
+    sim.inject(
+      x,
+      y,
+      sway,
+      -upwardForce,
+      dye * amplitude * 0.06,
+      radius * 0.6
+    );
+  });
+
+  // Ambient gentle upward flow based on overall energy
+  if (frameCount % 5 === 0) {
     const overallEnergy = audio.bands.reduce((a, b) => a + b, 0) / audio.bands.length;
 
-    if (overallEnergy > 0.15 * sensitivity) {
-      // Create gentle upward ambience
-      const numCurrents = 1 + Math.floor(overallEnergy * 1.5);
+    if (overallEnergy > 0.12 * sensitivity) {
+      // Create smooth background flow
+      const numFlows = 2;
 
-      for (let i = 0; i < numCurrents; i++) {
-        const x = (i / numCurrents) + Math.random() * (1 / numCurrents);
-        const y = 0.90 + Math.random() * 0.08;
+      for (let i = 0; i < numFlows; i++) {
+        const x = 0.3 + Math.random() * 0.4;
+        const y = 0.92 + Math.random() * 0.06;
+
+        // Modulate with beat phase
+        const flowModulation = 0.8 + 0.2 * Math.sin(beatPhase * Math.PI * 2);
 
         sim.inject(
           x,
           y,
-          (Math.random() - 0.5) * force * 0.05, // Very minimal horizontal drift
-          -overallEnergy * force * sensitivity * 0.2, // Gentle upward
-          dye * overallEnergy * 0.05, // Very low dye
-          radius * 0.6
+          (Math.random() - 0.5) * force * 0.03,
+          -overallEnergy * force * sensitivity * 0.15 * flowModulation,
+          dye * overallEnergy * 0.04,
+          radius * 0.7
         );
       }
     }
