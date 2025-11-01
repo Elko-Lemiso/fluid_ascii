@@ -531,8 +531,8 @@ pub struct AsciiRenderer {
 impl AsciiRenderer {
     #[wasm_bindgen(constructor)]
     pub fn new() -> AsciiRenderer {
-        // Emoji ramp from subtle to intense
-        let ramp_str = " ·∘○◌◍◎●◉⦿🌑🌘🌗🌖🌕💧💦🌊🔵🔷💙💎✨⭐🌟💫⚡";
+        // Extended emoji ramp from subtle to intense with smooth transitions
+        let ramp_str = " ·∙∘○◌◍◎●◉⦿⚫🌑🌘🌗🌖🌕🌝💧💦🌊🫧🔵🔷🔹💠🔷💙🩵💎💠✨🌟⭐💫✴️⚡🌠🔆💥🔥🌞⚪🟣🟢🟡🟠🔴🟥🟦🟧🟨🟩🟪🟫⬛⬜🌈";
         let ramp: Vec<char> = ramp_str.chars().collect();
         AsciiRenderer { ramp, ema_min: 0.0, ema_max: 1.0, ema_alpha: 0.08 }
     }
