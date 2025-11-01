@@ -257,15 +257,28 @@ function applyAudioToFluid() {
 
   // Continuous flow synchronized to beat phase (every frame, but smoothly)
   // Create gentle rising waves that follow the music's rhythm
-  audio.bands.forEach((amplitude, bandIndex) => {
-    if (amplitude < 0.15 * sensitivity) return;
+  // Create MORE injection points across the full width
+  const numInjectionPoints = 20; // More points for full coverage
 
-    // Map frequency to position across FULL WIDTH (0 to 1)
-    const xBase = (bandIndex / audio.bands.length);
+  for (let i = 0; i < numInjectionPoints; i++) {
+    // Map position evenly across FULL width including edges
+    const xBase = i / (numInjectionPoints - 1); // This goes from 0.0 to 1.0
+
+    // Get amplitude for this position by interpolating bands
+    const bandFloat = (i / numInjectionPoints) * audio.bands.length;
+    const bandIndex = Math.floor(bandFloat);
+    const bandFrac = bandFloat - bandIndex;
+
+    // Interpolate between bands for smooth distribution
+    const amp1 = audio.bands[bandIndex] || 0;
+    const amp2 = audio.bands[Math.min(bandIndex + 1, audio.bands.length - 1)] || 0;
+    const amplitude = amp1 * (1 - bandFrac) + amp2 * bandFrac;
+
+    if (amplitude < 0.15 * sensitivity) continue;
 
     // Oscillate position with beat phase for dancing effect
-    const xOffset = Math.sin(beatPhase * Math.PI * 2 + bandIndex) * 0.03;
-    const x = xBase + xOffset;
+    const xOffset = Math.sin(beatPhase * Math.PI * 2 + i * 0.5) * 0.02;
+    const x = Math.max(0, Math.min(1, xBase + xOffset)); // Clamp to 0-1
 
     const y = 0.94;
 
@@ -274,7 +287,7 @@ function applyAudioToFluid() {
     const upwardForce = amplitude * force * sensitivity * 0.2 * beatModulation;
 
     // Gentle sway
-    const sway = Math.sin(audioPhase * 2 + bandIndex * 0.4) * force * 0.04;
+    const sway = Math.sin(audioPhase * 2 + i * 0.3) * force * 0.04;
 
     sim.inject(
       x,
@@ -284,7 +297,7 @@ function applyAudioToFluid() {
       dye * amplitude * 0.06,
       radius * 0.6
     );
-  });
+  }
 
   // Ambient gentle upward flow based on overall energy across FULL WIDTH
   if (frameCount % 5 === 0) {
