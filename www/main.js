@@ -50,6 +50,8 @@ let dataArray = null;
 let audioEnabled = false;
 let audioSensitivity = 1.0;
 let lastBeatTime = 0;
+let audioSwirls = []; // Active swirling movements
+let audioPhase = 0; // For creating circular/flowing motions
 
 // Color palette for manual mode
 const PALETTE = ["#7dd3fc", "#9be7ff", "#a7f3d0", "#86efac", "#c7d2fe", "#a5b4fc"];
@@ -159,45 +161,119 @@ function applyAudioToFluid() {
 
   const now = Date.now();
   const sensitivity = audioSensitivity;
+  const radius = parseFloat(controls.radius.value);
+  const dye = parseFloat(controls.dye.value);
+  const force = parseFloat(controls.force.value);
 
-  // Bass hits create ripples from edges
-  if (audio.bass > 0.4 * sensitivity && now - lastBeatTime > 300) {
+  audioPhase += 0.05; // Increment phase for smooth circular motions
+
+  // Bass hits create dramatic ripples AND start new swirling motions
+  if (audio.bass > 0.3 * sensitivity && now - lastBeatTime > 250) {
     lastBeatTime = now;
-    const radius = parseFloat(controls.radius.value);
-    const dye = parseFloat(controls.dye.value);
 
-    // Create ripples at multiple points for bass
-    const points = [
-      { x: 0.2, y: 0.5 },
-      { x: 0.8, y: 0.5 },
-      { x: 0.5, y: 0.2 },
-      { x: 0.5, y: 0.8 }
+    // Create ripple
+    const ripplePoints = [
+      { x: 0.15, y: 0.5 },
+      { x: 0.85, y: 0.5 },
+      { x: 0.5, y: 0.15 },
+      { x: 0.5, y: 0.85 }
     ];
+    const point = ripplePoints[Math.floor(Math.random() * ripplePoints.length)];
+    sim.inject_ripple(point.x, point.y, 20 * audio.bass * sensitivity, radius * 2.5, dye * audio.bass);
 
-    const point = points[Math.floor(Math.random() * points.length)];
-    sim.inject_ripple(point.x, point.y, 15 * audio.bass, radius * 2, dye * audio.bass * 0.8);
+    // Start a new swirling motion on strong bass
+    if (audio.bass > 0.5 * sensitivity) {
+      audioSwirls.push({
+        cx: 0.3 + Math.random() * 0.4, // center x
+        cy: 0.3 + Math.random() * 0.4, // center y
+        radiusSwirl: 0.1 + Math.random() * 0.15, // how big the swirl is
+        phase: Math.random() * Math.PI * 2, // starting angle
+        speed: 0.08 + Math.random() * 0.12, // how fast it rotates
+        lifetime: 30 + Math.floor(Math.random() * 40), // frames to live
+        age: 0,
+        intensity: audio.bass * sensitivity,
+        clockwise: Math.random() > 0.5
+      });
+    }
   }
 
-  // Mid frequencies create gentle swirls
-  if (audio.mid > 0.3 * sensitivity) {
-    const x = 0.3 + Math.random() * 0.4;
-    const y = 0.3 + Math.random() * 0.4;
-    const angle = Math.random() * Math.PI * 2;
-    const force = audio.mid * 20 * sensitivity;
-    const radius = parseFloat(controls.radius.value);
-    const dye = parseFloat(controls.dye.value);
+  // Update and apply all active swirls (creates continuous dragging effect)
+  for (let i = audioSwirls.length - 1; i >= 0; i--) {
+    const swirl = audioSwirls[i];
+    swirl.age++;
 
-    sim.inject(x, y, Math.cos(angle) * force, Math.sin(angle) * force, dye * audio.mid * 0.5, radius * 0.5);
+    if (swirl.age > swirl.lifetime) {
+      audioSwirls.splice(i, 1);
+      continue;
+    }
+
+    // Calculate position along circular path
+    const t = swirl.age / swirl.lifetime;
+    const fadeIn = Math.min(t * 3, 1); // Quick fade in
+    const fadeOut = Math.max(0, 1 - Math.pow(t, 0.5)); // Slower fade out
+    const fade = fadeIn * fadeOut;
+
+    swirl.phase += swirl.speed * (swirl.clockwise ? 1 : -1);
+    const x = swirl.cx + Math.cos(swirl.phase) * swirl.radiusSwirl;
+    const y = swirl.cy + Math.sin(swirl.phase) * swirl.radiusSwirl;
+
+    // Calculate tangent for drag direction (perpendicular to radius)
+    const tangentAngle = swirl.phase + (swirl.clockwise ? Math.PI / 2 : -Math.PI / 2);
+    const fx = Math.cos(tangentAngle) * force * swirl.intensity * fade * 1.5;
+    const fy = Math.sin(tangentAngle) * force * swirl.intensity * fade * 1.5;
+
+    sim.inject(x, y, fx, fy, dye * fade * 0.8, radius * 1.2);
   }
 
-  // Treble creates small sparkles
-  if (audio.treble > 0.5 * sensitivity && Math.random() > 0.7) {
-    const x = Math.random();
-    const y = Math.random();
-    const radius = parseFloat(controls.radius.value);
-    const dye = parseFloat(controls.dye.value);
+  // Overall music energy creates flowing drag lines across the screen
+  if (audio.overall > 0.25 * sensitivity) {
+    const numLines = Math.floor(audio.overall * sensitivity * 3);
+    for (let i = 0; i < numLines; i++) {
+      // Create drag-like strokes across the fluid
+      const angle = audioPhase + (i / numLines) * Math.PI * 2;
+      const startX = 0.5 + Math.cos(angle) * 0.3;
+      const startY = 0.5 + Math.sin(angle) * 0.3;
 
-    sim.inject(x, y, 0, 0, dye * audio.treble * 0.6, radius * 0.3);
+      // Drag direction
+      const dragAngle = angle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
+      const dragForce = audio.overall * force * sensitivity * 0.8;
+      const fx = Math.cos(dragAngle) * dragForce;
+      const fy = Math.sin(dragAngle) * dragForce;
+
+      sim.inject(startX, startY, fx, fy, dye * audio.overall * 0.6, radius * 0.8);
+    }
+  }
+
+  // Mid frequencies create additional flowing movements
+  if (audio.mid > 0.35 * sensitivity) {
+    const numMidSwirls = 2 + Math.floor(audio.mid * 2);
+    for (let i = 0; i < numMidSwirls; i++) {
+      const angle = audioPhase * 1.5 + (i / numMidSwirls) * Math.PI * 2;
+      const x = 0.5 + Math.cos(angle) * 0.25;
+      const y = 0.5 + Math.sin(angle) * 0.25;
+      const perpAngle = angle + Math.PI / 2;
+
+      const fx = Math.cos(perpAngle) * force * audio.mid * sensitivity * 0.7;
+      const fy = Math.sin(perpAngle) * force * audio.mid * sensitivity * 0.7;
+
+      sim.inject(x, y, fx, fy, dye * audio.mid * 0.5, radius * 0.6);
+    }
+  }
+
+  // Treble creates sparkles and accents
+  if (audio.treble > 0.4 * sensitivity && Math.random() > 0.6) {
+    const x = 0.2 + Math.random() * 0.6;
+    const y = 0.2 + Math.random() * 0.6;
+    const sparkleAngle = Math.random() * Math.PI * 2;
+    const sparkleForce = audio.treble * force * sensitivity * 0.5;
+
+    sim.inject(
+      x, y,
+      Math.cos(sparkleAngle) * sparkleForce,
+      Math.sin(sparkleAngle) * sparkleForce,
+      dye * audio.treble * 0.7,
+      radius * 0.4
+    );
   }
 }
 
