@@ -255,53 +255,56 @@ function applyAudioToFluid() {
     }
   }
 
-  // Continuous flow synchronized to beat phase (every frame, but smoothly)
-  // Create gentle rising waves that follow the music's rhythm
-  // Create MORE injection points across the full width
-  const numInjectionPoints = 20; // More points for full coverage
+  // Create flowing waves across the ENTIRE width
+  // Use overall energy to drive beautiful movement patterns across the full bottom
+  const overallEnergy = audio.bands.reduce((a, b) => a + b, 0) / audio.bands.length;
 
-  for (let i = 0; i < numInjectionPoints; i++) {
-    // Map position evenly across FULL width including edges
-    const xBase = i / (numInjectionPoints - 1); // This goes from 0.0 to 1.0
+  if (overallEnergy > 0.08 * sensitivity) {
+    const numWaves = 15; // Points across the full width
 
-    // Get amplitude for this position by interpolating bands
-    const bandFloat = (i / numInjectionPoints) * audio.bands.length;
-    const bandIndex = Math.floor(bandFloat);
-    const bandFrac = bandFloat - bandIndex;
+    for (let i = 0; i < numWaves; i++) {
+      // Position across full width
+      const xPos = i / (numWaves - 1); // 0.0 to 1.0
 
-    // Interpolate between bands for smooth distribution
-    const amp1 = audio.bands[bandIndex] || 0;
-    const amp2 = audio.bands[Math.min(bandIndex + 1, audio.bands.length - 1)] || 0;
-    const amplitude = amp1 * (1 - bandFrac) + amp2 * bandFrac;
+      // Create traveling wave pattern that moves across the screen
+      const wavePhase = audioPhase * 3 + xPos * Math.PI * 4;
+      const waveAmplitude = Math.sin(wavePhase) * 0.5 + 0.5; // 0 to 1
 
-    if (amplitude < 0.08 * sensitivity) continue; // Lower threshold so right side shows
+      // Modulate with beat for pulsing
+      const beatMod = 0.6 + 0.4 * Math.sin(beatPhase * Math.PI * 2);
 
-    // Oscillate position with beat phase for dancing effect
-    const xOffset = Math.sin(beatPhase * Math.PI * 2 + i * 0.5) * 0.02;
-    const x = Math.max(0, Math.min(1, xBase + xOffset)); // Clamp to 0-1
+      // Get local frequency influence (smooth blend across spectrum)
+      const bandFloat = (xPos * audio.bands.length);
+      const bandIndex = Math.floor(bandFloat);
+      const bandFrac = bandFloat - bandIndex;
+      const amp1 = audio.bands[bandIndex] || 0;
+      const amp2 = audio.bands[Math.min(bandIndex + 1, audio.bands.length - 1)] || 0;
+      const localFreq = amp1 * (1 - bandFrac) + amp2 * bandFrac;
 
-    const y = 0.94; // Bottom of screen
+      // Combine overall energy with local frequency and wave pattern
+      const combinedIntensity = (overallEnergy * 0.6 + localFreq * 0.4) * waveAmplitude;
 
-    // Modulate force with beat phase for pulsing effect
-    const beatModulation = 0.7 + 0.3 * Math.sin(beatPhase * Math.PI * 2);
-    const upwardForce = amplitude * force * sensitivity * 0.2 * beatModulation;
+      // Create interesting horizontal offset pattern
+      const xOffset = Math.sin(beatPhase * Math.PI * 4 + i * 0.8) * 0.03;
+      const x = Math.max(0, Math.min(1, xPos + xOffset));
 
-    // Gentle sway
-    const sway = Math.sin(audioPhase * 2 + i * 0.3) * force * 0.04;
+      const y = 0.95;
 
-    // Debug logging every 60 frames
-    if (frameCount % 60 === 0 && i === 0) {
-      console.log(`Audio injection: x range 0→1, first x=${x.toFixed(3)}, last will be ~1.0`);
+      // Upward force modulated by everything
+      const upwardForce = combinedIntensity * force * sensitivity * 0.25 * beatMod;
+
+      // Flowing horizontal motion
+      const flowDirection = Math.sin(audioPhase * 2 + i * 0.5) * force * 0.05;
+
+      sim.inject(
+        x,
+        y,
+        flowDirection,
+        -upwardForce,
+        dye * combinedIntensity * 0.08,
+        radius * 0.7
+      );
     }
-
-    sim.inject(
-      x,
-      y,
-      sway,
-      -upwardForce,
-      dye * amplitude * 0.06,
-      radius * 0.6
-    );
   }
 
   // Ambient gentle upward flow based on overall energy across FULL WIDTH
