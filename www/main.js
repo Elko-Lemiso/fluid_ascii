@@ -8,7 +8,8 @@ const state = {
   velocity: { x: 0, y: 0 },
   injecting: false,
   cols: 0,
-  rows: 0
+  rows: 0,
+  colorIndex: 0
 };
 
 // DOM
@@ -35,6 +36,16 @@ const config = {
   forceScale: 25,
   smoothing: 0.2
 };
+
+// Color palette
+const colors = [
+  { name: "cyan", r: 0.5, g: 0.9, b: 1.0 },
+  { name: "magenta", r: 1.0, g: 0.3, b: 0.9 },
+  { name: "yellow", r: 1.0, g: 0.95, b: 0.3 },
+  { name: "green", r: 0.3, g: 1.0, b: 0.5 },
+  { name: "orange", r: 1.0, g: 0.6, b: 0.2 },
+  { name: "purple", r: 0.7, g: 0.3, b: 1.0 }
+];
 
 // Utilities
 const getCharSize = () => {
@@ -136,6 +147,10 @@ const handlePointerDown = (e) => {
   state.injecting = true;
   state.velocity = { x: 0, y: 0 };
   state.lastPos = null;
+
+  // Cycle to next color on each new drag
+  state.colorIndex = (state.colorIndex + 1) % colors.length;
+
   try { el.ascii.setPointerCapture(e.pointerId); } catch {}
 };
 
@@ -194,6 +209,10 @@ const animate = () => {
     gamma,
     contrast
   );
+
+  // Apply current color
+  const color = colors[state.colorIndex];
+  el.ascii.style.color = `rgb(${color.r * 255}, ${color.g * 255}, ${color.b * 255})`;
 
   requestAnimationFrame(animate);
 };
