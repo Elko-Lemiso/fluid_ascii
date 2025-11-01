@@ -139,26 +139,44 @@ impl FluidSim {
         }
     }
 
-    // Create outward radial ripple (explosion/splash effect)
+    // Create wave ripple - ring pattern that pushes outward then inward
     pub fn inject_ripple(&mut self, x: f32, y: f32, strength: f32, radius: f32, dye: f32) {
         let cx = (x * self.nx as f32) as isize;
         let cy = (y * self.ny as f32) as isize;
         let r = (radius * (self.nx.min(self.ny) as f32)).max(1.0) as isize;
-        let sigma = (r as f32).max(1.0) * 0.6;
-        let inv_two_sigma2 = 1.0 / (2.0 * sigma * sigma);
+
         for j in -r..=r {
             for i in -r..=r {
                 let dx = i as f32;
                 let dy_ = j as f32;
                 let dist_sq = dx * dx + dy_ * dy_;
-                if dist_sq <= (r as f32) * (r as f32) && dist_sq > 0.1 {
+                if dist_sq > 0.1 && dist_sq <= (r as f32) * (r as f32) {
                     let id = self.idx(cx + i, cy + j);
                     let dist = dist_sq.sqrt();
-                    let w = (- dist_sq * inv_two_sigma2).exp();
-                    // Radial outward velocities (away from center)
-                    self.u[id] += (dx / dist) * strength * w;
-                    self.v[id] += (dy_ / dist) * strength * w;
-                    self.dye[id] = (self.dye[id] + dye * w).min(1.0);
+                    let normalized_dist = dist / (r as f32); // 0 to 1
+
+                    // Create wave pattern: sine wave based on distance
+                    // Multiple rings with alternating push/pull
+                    let wave_frequency = 8.0; // number of rings
+                    let wave = (normalized_dist * wave_frequency * std::f32::consts::PI).sin();
+
+                    // Falloff envelope - stronger near center, weaker at edges
+                    let envelope = (1.0 - normalized_dist).max(0.0);
+
+                    // Combined wave strength
+                    let wave_strength = wave * envelope * strength;
+
+                    // Radial direction (outward)
+                    let dir_x = dx / dist;
+                    let dir_y = dy_ / dist;
+
+                    // Apply wave force in radial direction
+                    self.u[id] += dir_x * wave_strength;
+                    self.v[id] += dir_y * wave_strength;
+
+                    // Add dye in rings
+                    let dye_amount = if wave > 0.3 { dye * envelope } else { 0.0 };
+                    self.dye[id] = (self.dye[id] + dye_amount).min(1.0);
                 }
             }
         }
