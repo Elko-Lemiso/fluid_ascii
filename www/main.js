@@ -202,38 +202,47 @@ const addListeners = () => {
 const animate = () => {
   state.sim.step();
 
-  // Render using RGB data to create colored ASCII
+  const gamma = parseFloat(document.getElementById("gamma")?.value || config.gamma);
+  const contrast = parseFloat(document.getElementById("contrast")?.value || config.contrast);
+
+  // Use the standard renderer for performance
+  const ascii = state.renderer.render_auto(
+    state.sim.dye_ptr(),
+    state.sim.width(),
+    state.sim.height(),
+    gamma,
+    contrast
+  );
+
+  // Get RGB data for coloring
   const width = state.sim.width();
   const height = state.sim.height();
   const size = width * height;
 
-  const dyeArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_ptr(), size);
   const rArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_r_ptr(), size);
   const gArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_g_ptr(), size);
   const bArray = new Float32Array(window.wasmMemory.buffer, state.sim.dye_b_ptr(), size);
 
-  // Build colored HTML string
+  // Build HTML with per-character colors
+  const lines = ascii.split('\n');
   let html = '';
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
+
+  for (let y = 0; y < lines.length; y++) {
+    const line = lines[y];
+    for (let x = 0; x < line.length; x++) {
       const i = y * width + x;
-      const density = dyeArray[i];
-      const r = Math.floor(rArray[i] * 255);
-      const g = Math.floor(gArray[i] * 255);
-      const b = Math.floor(bArray[i] * 255);
+      const char = line[x];
 
-      // Map density to ASCII character
-      const char = density > 0.01
-        ? String.fromCharCode(33 + Math.floor(density * 93))
-        : ' ';
-
-      if (density > 0.01) {
+      if (char !== ' ' && i < size) {
+        const r = Math.floor(rArray[i] * 255);
+        const g = Math.floor(gArray[i] * 255);
+        const b = Math.floor(bArray[i] * 255);
         html += `<span style="color:rgb(${r},${g},${b})">${char}</span>`;
       } else {
         html += char;
       }
     }
-    if (y < height - 1) html += '\n';
+    if (y < lines.length - 1) html += '\n';
   }
 
   el.ascii.innerHTML = html;
